@@ -251,8 +251,9 @@ p { margin: 0; }
 
 /* ---------- teklif formu ---------- */
 .form-izgara { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
-.form-sol { display: grid; gap: 18px; }
-.musteri-alanlar { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-sol { display: grid; gap: 18px; container-type: inline-size; min-width: 0; }
+.musteri-alanlar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.alan input, .alan select, .alan textarea { min-width: 0; }
 .demo-ipucu { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--teal-700); background: var(--teal-50); border-radius: 7px; padding: 4px 8px; margin-top: 2px; cursor: pointer; border: 0; width: fit-content; }
 .demo-ipucu:hover { background: var(--teal-100); }
 
@@ -570,7 +571,7 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
   .detay-sag { position: static; }
   .tur-adimlar { grid-template-columns: 1fr 1fr; }
 }
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .form-izgara { grid-template-columns: 1fr; }
   .ozet-kart { position: static; }
   .ayar-izgara { grid-template-columns: 1fr 1fr; }
@@ -700,3 +701,14 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
 @keyframes alttan { from { transform: translateY(40px); opacity: .6; } to { transform: none; opacity: 1; } }
 .tablo td.sag, .tablo th.sag { white-space: nowrap; }
 .t-no { white-space: nowrap; }
+
+/* dar sütunda satırlar iki katlı */
+@container (max-width: 700px) {
+  .kalem { grid-template-columns: 56px minmax(0, 1fr) 30px; }
+  .kalem .ugorsel { width: 56px !important; height: 56px !important; }
+  .kalem-kontrol { display: flex; grid-column: 2 / -1; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .kalem-toplam { margin-left: auto; }
+  .kalem-sil { grid-row: 1; grid-column: 3; }
+  .kalem-uyarilar { grid-column: 1 / -1; }
+  .kalem-baslik { display: none; }
+}
