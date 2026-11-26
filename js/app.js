@@ -5,10 +5,10 @@ import {
   hesapla, efektifBirim, toplamIskonto, dbYukle, degistir, sifirla, useDb, urunBul, urunAra, benzerUrunler,
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink,
-} from './temel.js';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js';
-import { MusteriTeklif } from './musteri.js';
-import { ListeYukle, sablonIndir } from './yukle.js';
+} from './temel.js?v=2';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js?v=2';
+import { MusteriTeklif } from './musteri.js?v=2';
+import { ListeYukle, sablonIndir } from './yukle.js?v=2';
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
