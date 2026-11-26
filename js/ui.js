@@ -1,0 +1,158 @@
+// Ortak arayüz parçaları
+import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
+import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js';
+
+const IKON = {
+  ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  arti: '<path d="M12 5v14M5 12h14"/>',
+  eksi: '<path d="M5 12h14"/>',
+  ara: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  kapat: '<path d="M18 6 6 18M6 6l12 12"/>',
+  liste: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  kisiler: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  kutu: '<path d="m21 8-9-5-9 5v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  ayar: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  uyari: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  bilgi: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  onay: '<path d="M20 6 9 17l-5-5"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  kopya: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  telefon: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
+  mesaj: '<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z"/>',
+  dis: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  cop: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  yukle: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  indir: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  goz: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+  saat: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  kalkan: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  yenile: '<path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M3 21v-5h5"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  sag: '<path d="m9 18 6-6-6-6"/>',
+  sol: '<path d="m15 18-6-6 6-6"/>',
+  asagi: '<path d="m6 9 6 6 6-6"/>',
+  degistir: '<path d="m17 1 4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/>',
+  kilit: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  kalem: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
+  tablo: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  bayrak: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
+  kamyon: '<path d="M1 3h15v13H1zM16 8h4l3 3v5h-7"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
+  anahtar: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
+  magaza: '<path d="M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6"/>',
+  grafik: '<path d="M12 20V10M18 20V4M6 20v-4"/>',
+  etiket: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  yuzde: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  takvim: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+};
+export function Ikon({ ad, boyut = 18, sinif = '' }) {
+  return html`<svg class=${'ikon ' + sinif} width=${boyut} height=${boyut} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: IKON[ad] || '' }}></svg>`;
+}
+
+// ---------- bildirim ----------
+let toastAyarla = null;
+export function toast(mesaj, tip = 'ok') { if (toastAyarla) toastAyarla({ mesaj, tip, id: Date.now() }); }
+export function Toaster() {
+  const [t, set] = useState(null);
+  toastAyarla = set;
+  useEffect(() => {
+    if (!t) return undefined;
+    const z = setTimeout(() => set(null), 2800);
+    return () => clearTimeout(z);
+  }, [t]);
+  return t ? html`<div class=${'toast toast-' + t.tip} key=${t.id} role="status">${t.mesaj}</div>` : null;
+}
+
+// ---------- modal ----------
+export function Modal({ baslik, alt, kapat, children, genislik = 'orta', alttaki }) {
+  useEffect(() => {
+    const f = (e) => { if (e.key === 'Escape' && kapat) kapat(); };
+    addEventListener('keydown', f);
+    document.body.classList.add('kilitli');
+    return () => { removeEventListener('keydown', f); document.body.classList.remove('kilitli'); };
+  }, []);
+  return html`<div class="modal-arka" onMouseDown=${(e) => { if (e.target === e.currentTarget && kapat) kapat(); }}>
+    <div class=${'modal modal-' + genislik} role="dialog" aria-modal="true">
+      ${baslik ? html`<div class="modal-bas"><div><h3>${baslik}</h3>${alt ? html`<p>${alt}</p>` : null}</div>
+        ${kapat ? html`<button class="ikon-btn" onClick=${kapat} aria-label="Kapat"><${Ikon} ad="kapat" /></button>` : null}</div>` : null}
+      <div class="modal-govde">${children}</div>
+      ${alttaki ? html`<div class="modal-alt">${alttaki}</div>` : null}
+    </div>
+  </div>`;
+}
+
+// ---------- küçük parçalar ----------
+export function Avatar({ k, boyut = 32 }) {
+  const renk = SUBE_RENK[k.sube] || '#148A88';
+  return html`<span class="avatar" style=${`width:${boyut}px;height:${boyut}px;background:${renk};font-size:${Math.round(boyut * 0.36)}px`}>${basHarf(k.ad)}</span>`;
+}
+export function Durum({ t, durum }) {
+  const d = DURUMLAR[durum || gercekDurum(t)] || DURUMLAR.taslak;
+  return html`<span class=${'durum durum-' + d.renk}>${d.ad}</span>`;
+}
+export function Sube({ ad }) {
+  return html`<span class="sube-etiket"><i style=${'background:' + (SUBE_RENK[ad] || '#999')}></i>${ad}</span>`;
+}
+export function Anahtar({ acik, degis, etiket, aciklama, kapali }) {
+  return html`<label class=${'anahtar' + (kapali ? ' pasif' : '')}>
+    <input type="checkbox" checked=${acik} disabled=${kapali} onChange=${(e) => degis(e.target.checked)} />
+    <span class="anahtar-iz"></span>
+    <span class="anahtar-metin"><b>${etiket}</b>${aciklama ? html`<small>${aciklama}</small>` : null}</span>
+  </label>`;
+}
+export function UrunGorsel({ u, boyut = 56 }) {
+  const st = `width:${boyut}px;height:${boyut}px`;
+  if (u && u.parcalar && u.parcalar.length) {
+    const p = u.parcalar.slice(0, 4).map(urunBul).filter(Boolean);
+    return html`<div class="ugorsel ugorsel-set" style=${st}>${p.map((x) => html`<img src=${x.gorsel} alt="" loading="lazy" />`)}</div>`;
+  }
+  return html`<div class="ugorsel" style=${st}>${u && u.gorsel ? html`<img src=${u.gorsel} alt="" loading="lazy" />` : html`<span>${String((u && u.kod) || '?').slice(0, 3)}</span>`}</div>`;
+}
+export function Adet({ deger, degis }) {
+  return html`<div class="adet">
+    <button onClick=${() => degis(Math.max(1, deger - 1))} aria-label="Azalt"><${Ikon} ad="eksi" boyut=${15} /></button>
+    <span>${deger}</span>
+    <button onClick=${() => degis(Math.min(99, deger + 1))} aria-label="Arttır"><${Ikon} ad="arti" boyut=${15} /></button>
+  </div>`;
+}
+const isFmt = (x) => String(Math.round((x || 0) * 100) / 100).replace('.', ',');
+export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60 }) {
+  const [metin, setMetin] = useState(isFmt(deger));
+  const ref = useRef(null);
+  useEffect(() => {
+    const n = sayiOku(metin);
+    if (Math.abs((isNaN(n) ? 0 : n) - (deger || 0)) > 1e-9) setMetin(isFmt(deger));
+  }, [deger]);
+  const yaz = (e) => {
+    const v = e.target.value.replace(/[^\d.,]/g, '').slice(0, 5);
+    setMetin(v);
+    const n = sayiOku(v);
+    if (!isNaN(n)) degis(Math.max(0, Math.min(enFazla, n)));
+    else if (v === '') degis(0);
+  };
+  return html`<label class=${'isk' + (kucuk ? ' kucuk' : '')} title="İskonto oranı">
+    <b>%</b><input ref=${ref} inputmode="decimal" value=${metin} onInput=${yaz} onFocus=${(e) => e.target.select()}
+      onBlur=${() => setMetin(isFmt(deger))} aria-label="İskonto yüzdesi" />
+  </label>`;
+}
+export function Bos({ ikon = 'liste', baslik, metin, children }) {
+  return html`<div class="bos"><${Ikon} ad=${ikon} boyut=${36} /><h3>${baslik}</h3>${metin ? html`<p>${metin}</p>` : null}${children}</div>`;
+}
+export async function panoyaKopyala(metin) {
+  try { await navigator.clipboard.writeText(metin); return true; } catch (e) {
+    const t = document.createElement('textarea');
+    t.value = metin; document.body.appendChild(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (er) { ok = false; }
+    t.remove();
+    return ok;
+  }
+}
+export function disTiklama(ref, kapat, aktif = true) {
+  useEffect(() => {
+    if (!aktif) return undefined;
+    const f = (e) => { if (ref.current && !ref.current.contains(e.target)) kapat(); };
+    document.addEventListener('mousedown', f);
+    document.addEventListener('touchstart', f);
+    return () => { document.removeEventListener('mousedown', f); document.removeEventListener('touchstart', f); };
+  }, [aktif]);
+}
