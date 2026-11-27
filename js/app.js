@@ -4,20 +4,43 @@ import {
   SUBELER, SUBE_RENK, tl, yuzde, yuzdeSayi, tarih, saat, once, kalanGun, telNorm, telGoster, adNorm,
   hesapla, efektifBirim, toplamIskonto, dbYukle, degistir, sifirla, useDb, urunBul, urunAra, benzerUrunler,
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
-  oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink,
-} from './temel.js?v=2';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js?v=2';
-import { MusteriTeklif } from './musteri.js?v=2';
-import { ListeYukle, sablonIndir } from './yukle.js?v=2';
+  oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink, sayiOku,
+  kampanyaHesapla, kampanyaDurumu, slotUyar,
+} from './temel.js?v=3';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js?v=3';
+import { MusteriTeklif } from './musteri.js?v=3';
+import { ListeYukle, sablonIndir } from './yukle.js?v=3';
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
-const tutar = (t, adim) => hesapla(t.kalemler, t.ekIskonto, adim).genel;
+const tutar = (t, adim) => hesapla(t.kalemler, t.ekIskonto, adim, t.kampanyaTutar || 0).genel;
 function iskontoOzeti(t) {
   const v = [...new Set(t.kalemler.map((x) => x.iskonto || 0))].sort((a, b) => a - b);
   let s = v.length === 1 ? yuzdeSayi(v[0]) : `${yuzdeSayi(v[0])}–${String(v[v.length - 1]).replace('.', ',')}`;
   if (v.length === 1 && v[0] === 0) s = 'liste';
-  return t.ekIskonto ? `${s} + ${yuzdeSayi(t.ekIskonto)} ek` : s;
+  if (t.ekIskonto) s += ` + ${yuzdeSayi(t.ekIskonto)} ek`;
+  return t.kampanyaTutar ? `${s} + kampanya` : s;
+}
+const kampanyaKodlari = (kampanyalar) => {
+  const m = {};
+  (kampanyalar || []).forEach((k) => k.kodlar.forEach((c) => { (m[c] = m[c] || []).push(k.ad); }));
+  return m;
+};
+// kampanya bloğu: uygulanan kampanyalar ve tek ürün eksik olanların önerisi
+function KampanyaBlok({ uygulanan, oneriler, oneriSec }) {
+  if (!uygulanan.length && !(oneriler || []).length) return null;
+  return html`<div class="kampanya-blok">
+    ${uygulanan.map((k) => html`<div class=${'kmp-satir ' + (k.tur === 'hediye' ? 'hediye' : 'uygulandi')}>
+      <span class="kmp-ikon"><${Ikon} ad=${k.tur === 'hediye' ? 'kutu' : 'etiket'} boyut=${16} /></span>
+      <div><b>${k.ad}</b><small>${k.kodlar.join(' + ')}${k.tur === 'hediye' ? ` · ${k.hediyeKod} hediye` : ` · duyurulan ${k.kampanya ? tl(k.kampanya) : '—'} · teklife hak ediş ${tl(k.hakedis)}`}</small></div>
+      ${k.tur === 'hediye' ? html`<span class="rozet rozet-teal">Hediye</span>` : html`<b class="eksi">−${tl(k.hakedis)}</b>`}
+    </div>`)}
+    ${(oneriler || []).map((o) => html`<div class="kmp-satir oneri">
+      <span class="kmp-ikon"><${Ikon} ad="arti" boyut=${16} /></span>
+      <div><b>${o.slot.ad} eklenirse kampanya uygulanır</b><small>${o.ad}${o.tutar ? ` · teklifte ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small></div>
+      ${oneriSec ? html`<button class="btn btn-mini btn-ikincil" onClick=${() => oneriSec(o)}>Uygun ürünler</button>` : null}
+    </div>`)}
+  </div>`;
 }
 function ozetSatiri(u) {
   if (!u) return '';
@@ -82,7 +105,7 @@ function Kabuk({ k, aktif, children }) {
     ? db.teklifler.filter((t) => (t.cakisma && t.cakisma.var && t.cakisma.durum === 'acik') || t.durum === 'onay-bekliyor').length : 0;
   const linkler = [
     ['ozet', 'Özet', 'ev'], ['yeni', 'Yeni teklif', 'arti'], ['teklifler', 'Teklifler', 'liste'],
-    ['musteriler', 'Müşteriler', 'kisiler'], ['urunler', 'Fiyat listesi', 'kutu'], yon ? ['yonetim', 'Yönetim', 'ayar'] : null,
+    ['musteriler', 'Müşteriler', 'kisiler'], ['urunler', 'Fiyat listesi', 'kutu'], ['kampanyalar', 'Kampanyalar', 'etiket'], yon ? ['yonetim', 'Yönetim', 'ayar'] : null,
   ].filter(Boolean);
   return html`<div class="kabuk">
     <aside class=${'yan' + (menu ? ' acik' : '')}>
@@ -132,6 +155,8 @@ function Ozet({ k }) {
   const tur = db.demoTuru && yoneticiMi(k);
   const onizle = (id) => { const t = db.teklifler.find((x) => x.id === id); if (t) window.open(musteriLinki(t, db, true), '_blank'); };
   const adimlar = [
+    { b: 'Kampanya (bundle)', s: 'Fırın + ocak hazır; davlumbaz ekleyin, hak ediş düşsün', f: () => git('#/yeni?demo=kampanya'), yeni: true },
+    { b: 'Kampanya listesi', s: 'Kasım bundle\'ları: duyurulan indirim ve hak ediş', f: () => git('#/kampanyalar'), yeni: true },
     { b: 'Çakışma uyarısı', s: 'Menderes\'in teklif verdiği müşteriye yeni teklif açın', f: () => git('#/yeni?demo=cakisma') },
     { b: 'Kodla ürün ekleyin', s: '"EO6" yazın, ocak seçenekleri açılsın', f: () => git('#/yeni?demo=kod') },
     { b: 'Müşterinin gördüğü sayfa', s: 'Linke tıklayınca açılan teklif (telefon görünümü)', f: () => onizle('TK-0136') },
@@ -145,9 +170,9 @@ function Ozet({ k }) {
       <div class="eylemler"><a class="btn btn-ana btn-buyuk" href="#/yeni"><${Ikon} ad="arti" />Yeni teklif</a></div>
     </div>
     ${tur ? html`<section class="kart tur">
-      <div class="tur-bas"><div><h3>Demo turu · 6 adımda sistem</h3><p>Şeref Bey, notlarınızdaki her madde burada. Bir adıma tıklayın.</p></div>
+      <div class="tur-bas"><div><h3>Demo turu · 8 adımda sistem</h3><p>Şeref Bey, notlarınızdaki her madde burada; kampanyalar 27 Kasım'da eklendi. Bir adıma tıklayın.</p></div>
         <button class="ikon-btn" onClick=${() => degistir((d) => { d.demoTuru = false; })} aria-label="Turu kapat"><${Ikon} ad="kapat" /></button></div>
-      <div class="tur-adimlar">${adimlar.map((a, i) => html`<button class="tur-adim" onClick=${a.f}><i>${i + 1}</i><span><b>${a.b}</b><small>${a.s}</small></span></button>`)}</div>
+      <div class="tur-adimlar">${adimlar.map((a, i) => html`<button class="tur-adim" onClick=${a.f}><i>${i + 1}</i><span><b>${a.b}${a.yeni ? html`<em class="yeni-rozet">yeni</em>` : null}</b><small>${a.s}</small></span></button>`)}</div>
     </section>` : null}
     ${!yon ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>Şube görünümü</b><small>Yalnız ${k.sube} şubesinin tekliflerini görüyorsunuz. Başka şubenin verdiği teklif, aynı müşteriye teklif hazırlarken uyarı olarak karşınıza çıkar.</small></div></div>` : null}
     <div class="kpi-izgara">
@@ -163,7 +188,7 @@ function Ozet({ k }) {
           <div class="tablo-kap"><table class="tablo"><thead><tr><th>Teklif</th><th>Müşteri</th><th class="gizle-mobil">Şube</th><th class="sag">Tutar</th><th>Durum</th></tr></thead>
             <tbody>${sonTeklifler.map((t) => html`<tr class="tik" onClick=${() => git('#/teklif/' + t.id)}>
               <td><span class="t-no">${t.no}${t.cakisma && t.cakisma.var && t.cakisma.durum === 'acik' ? html`<span class="rozet rozet-turuncu" title="Çakışma"><${Ikon} ad="uyari" boyut=${12} /></span>` : null}</span><small>${once(t.olusturma)}</small></td>
-              <td class="t-musteri"><b>${t.musteri.ad}</b><small>${t.kalemler.map((x) => x.kod).join(', ')}</small></td>
+              <td class="t-musteri"><b>${t.musteri.ad}</b><small>${t.kalemler.slice(0, 2).map((x) => x.kod).join(', ')}${t.kalemler.length > 2 ? ` +${t.kalemler.length - 2}` : ''}</small></td>
               <td class="gizle-mobil"><${Sube} ad=${t.sube} /></td>
               <td class="sag"><b>${tl(tutar(t, adim))}</b><small>${iskontoOzeti(t)}</small></td>
               <td><${Durum} t=${t} /></td></tr>`)}</tbody></table></div>
@@ -203,19 +228,29 @@ function vurgulaKod(kod, q) {
   if (Q && kod.replace(/-/g, '').startsWith(Q) && !kod.includes('-')) return html`<mark>${kod.slice(0, Q.length)}</mark>${kod.slice(Q.length)}`;
   return kod;
 }
-function UrunArama({ urunler, ekle, toptanGor, baslangic }) {
+function UrunArama({ urunler, ekle, toptanGor, baslangic, istek }) {
   const [q, setQ] = useState(baslangic || '');
   const [acik, setAcik] = useState(!!baslangic);
   const [kat, setKat] = useState(null);
+  const [yuva, setYuva] = useState(null); // kampanya önerisinden gelen filtre
   const [sec, setSec] = useState(0);
   const kutu = useRef(null);
   const girdi = useRef(null);
   const katlar = useMemo(() => kategoriler(urunler), [urunler]);
-  const sonuc = useMemo(() => ((q || kat) ? urunAra(urunler, q, kat, kat && !q ? 40 : 10) : []), [q, kat, urunler]);
+  const sonuc = useMemo(() => {
+    if (yuva) return urunAra(urunler, q, kat, 60).filter((u) => slotUyar(yuva.slot, u)).slice(0, 40);
+    return (q || kat) ? urunAra(urunler, q, kat, kat && !q ? 40 : 10) : [];
+  }, [q, kat, urunler, yuva]);
   disTiklama(kutu, () => setAcik(false), acik);
   useEffect(() => { if (baslangic && girdi.current) girdi.current.focus(); }, []);
-  useEffect(() => { setSec(0); }, [q, kat]);
-  const sec_ = (u) => { ekle(u); setQ(''); setKat(null); setAcik(false); if (girdi.current) girdi.current.focus(); };
+  useEffect(() => { setSec(0); }, [q, kat, yuva]);
+  useEffect(() => {
+    if (!istek) return;
+    setYuva(istek); setKat((istek.slot.kategoriler || [])[0] || null); setQ(''); setAcik(true);
+    if (kutu.current) kutu.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (girdi.current) girdi.current.focus({ preventScroll: true });
+  }, [istek]);
+  const sec_ = (u) => { ekle(u); setQ(''); setKat(null); setYuva(null); setAcik(false); if (girdi.current) girdi.current.focus(); };
   const tus = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setAcik(true); setSec((s) => Math.min(s + 1, sonuc.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSec((s) => Math.max(s - 1, 0)); }
@@ -229,13 +264,14 @@ function UrunArama({ urunler, ekle, toptanGor, baslangic }) {
         onInput=${(e) => { setQ(e.target.value); setAcik(true); }} onFocus=${() => setAcik(true)} onKeyDown=${tus} aria-label="Ürün ara" />
       ${q ? html`<button class="ikon-btn temizle" onClick=${() => { setQ(''); if (girdi.current) girdi.current.focus(); }} aria-label="Temizle"><${Ikon} ad="kapat" boyut=${16} /></button>` : null}
     </div>
-    <div class="kat-cipler">${katlar.map((c) => html`<button class=${'chip' + (kat === c ? ' aktif' : '')} onClick=${() => { setKat(kat === c ? null : c); setAcik(true); }}>${kategoriKisa(c)}</button>`)}</div>
-    ${acik && (q || kat) ? html`<div class="arama-sonuc" role="listbox">
+    <div class="kat-cipler">${katlar.map((c) => html`<button class=${'chip' + (kat === c ? ' aktif' : '')} onClick=${() => { setKat(kat === c ? null : c); setYuva(null); setAcik(true); }}>${kategoriKisa(c)}</button>`)}</div>
+    ${acik && (q || kat || yuva) ? html`<div class="arama-sonuc" role="listbox">
+      ${yuva ? html`<div class="sonuc-ust"><${Ikon} ad="etiket" boyut=${14} /><span>${yuva.ad} kampanyasına uygun ${yuva.slot.ad.toLocaleLowerCase('tr-TR')} seçenekleri</span><button class="ikon-btn" style="width:24px;height:24px" onClick=${() => setYuva(null)} aria-label="Filtreyi kaldır"><${Ikon} ad="kapat" boyut=${13} /></button></div>` : null}
       ${sonuc.length ? sonuc.map((u, i) => html`<button class=${'sonuc-satir' + (i === sec ? ' aktif' : '')} onMouseEnter=${() => setSec(i)} onClick=${() => sec_(u)} role="option">
           <${UrunGorsel} u=${u} boyut=${46} />
           <span class="ss-orta"><span class="kod">${vurgulaKod(u.kod, q)}${u.kategori === 'Set' ? html`<span class="ss-set">SET</span>` : null}</span><span class="ss-ad">${u.ad}</span></span>
           <span class="ss-fiyat"><b>${tl(u.perakende)}</b>${toptanGor && u.toptan ? html`<small>Toptan ${tl(u.toptan)}</small>` : null}</span>
-        </button>`) : html`<div class="bos-kucuk">“${q}” için ürün bulunamadı. Kodun ilk harflerini yazmayı deneyin.</div>`}
+        </button>`) : html`<div class="bos-kucuk">${yuva ? 'Listede bu kampanyaya uygun ürün yok.' : `“${q}” için ürün bulunamadı. Kodun ilk harflerini yazmayı deneyin.`}</div>`}
       ${sonuc.length ? html`<div class="sonuc-alt"><span><kbd>↑</kbd> <kbd>↓</kbd> seç</span><span><kbd>Enter</kbd> ekle</span><span>${sonuc.length} sonuç</span></div>` : null}
     </div>` : null}
   </div>`;
@@ -267,7 +303,7 @@ function KarsiUyari({ karsi, kalem, uygula }) {
     ${karsi.kalem.iskonto !== kalem.iskonto ? html`<button class="btn btn-mini" onClick=${uygula}>Aynı iskontoyu uygula</button>` : html`<small style="flex:none;opacity:.8">fark ek iskontodan</small>`}
   </div>`;
 }
-function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunler, vurgu }) {
+function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunler, vurgu, kampanyaAdlari }) {
   const [secenek, setSecenek] = useState(false);
   const u = urunBul(s.kod);
   const net = s.birim * (1 - ek / 100);
@@ -282,6 +318,7 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
         ${u && u.seri ? html`<span class="seri">${u.seri}</span>` : null}
         ${s.kategori === 'Set' ? html`<span class="seri set">Set</span>` : null}
         ${u && u.stokNot ? html`<span class="rozet rozet-amber">${u.stokNot}</span>` : null}
+        ${(kampanyaAdlari || []).length ? html`<span class="rozet rozet-kampanya" title=${kampanyaAdlari.join(', ')}><${Ikon} ad="etiket" boyut=${12} />Kampanyada</span>` : null}
       </div>
       <div class="kalem-ad">${s.ad}</div>
       <div class="kalem-fiyatlar"><span>Perakende <b>${tl(s.perakende)}</b></span>${toptanGor ? html`<span class="toptan">Toptan <b>${s.toptan ? tl(s.toptan) : '—'}</b></span>` : null}</div>
@@ -345,7 +382,13 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const guncel = (x) => { const u = urunBul(x.kod); return u && u.perakende && !u.pasif ? { perakende: u.perakende, toptan: u.toptan, ad: u.ad } : {}; };
   const [musteri, setMusteri] = useState(() => (kaynak ? { ad: kaynak.musteri.ad, tel: kaynak.musteri.tel }
     : demo === 'cakisma' ? { ad: 'Ayşe Demir', tel: '0532 000 00 11' } : { ad: '', tel: '' }));
-  const [kalemler, setKalemler] = useState(() => (kaynak ? kaynak.kalemler.map((x) => ({ ...x, ...(duzenleId ? {} : guncel(x)) })) : []));
+  const [kalemler, setKalemler] = useState(() => {
+    if (kaynak) return kaynak.kalemler.map((x) => ({ ...x, ...(duzenleId ? {} : guncel(x)) }));
+    if (demo === 'kampanya') {
+      return ['HB012FBB1T', 'EO6C6PP30O'].map(urunBul).filter(Boolean).map((u) => ({ kod: u.kod, ad: u.ad, kategori: u.kategori, adet: 1, perakende: u.perakende, toptan: u.toptan, iskonto: db.ayarlar.varsayilanIskonto }));
+    }
+    return [];
+  });
   const [ek, setEk] = useState(() => (kaynak && kaynak.ekIskonto) || 0);
   const [ekAcik, setEkAcik] = useState(() => !!(kaynak && kaynak.ekIskonto));
   const [gun, setGun] = useState(db.ayarlar.gecerlilikGun);
@@ -354,13 +397,16 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const [modal, setModal] = useState(null);
   const [gerekce, setGerekce] = useState('');
   const [vurgu, setVurgu] = useState(null);
+  const [aramaIstegi, setAramaIstegi] = useState(null);
   useEffect(() => { document.title = (duzenleId ? duzenleId + ' düzenle' : 'Yeni teklif') + ' · Siemens Alsancak'; }, []);
   const ekG = ekAcik ? ek : 0;
-  const h = hesapla(kalemler, ekG, adim);
+  const kmp = useMemo(() => kampanyaHesapla(kalemler, db.kampanyalar || [], new Date().toISOString()), [kalemler, db.kampanyalar]);
+  const kmpKod = kampanyaKodlari(kmp.uygulanan);
+  const h = hesapla(kalemler, ekG, adim, kmp.toplam);
   const onceki = useMemo(() => oncekiTeklifler(db, musteri, duzenleId), [musteri.tel, musteri.ad, db.teklifler.length]);
   const sube = duzenleId && kaynak ? kaynak.sube : k.sube;
   const hazirlayan = duzenleId && kaynak ? (kullaniciBul(db, kaynak.kullaniciId) || k) : k;
-  const karsi = fiyatKarsilastir(db, { kalemler, ekIskonto: ekG }, onceki.kesin, sube);
+  const karsi = fiyatKarsilastir(db, { kalemler, ekIskonto: ekG, kampanyalar: kmp.uygulanan }, onceki.kesin, sube);
   const toptanGor = yoneticiMi(k) || k.yetki.toptanGor;
   const limit = yoneticiMi(k) ? 100 : k.yetki.maxIskonto;
   const limitAsim = kalemler.some((x) => toplamIskonto(x.iskonto, ekG) > limit + 1e-9);
@@ -412,6 +458,8 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
       t.musteri = { ad: musteri.ad.trim(), tel: telGoster(musteri.tel), telNorm: telNorm(musteri.tel), adNorm: adNorm(musteri.ad) };
       t.kalemler = kalemler.map((x) => ({ kod: x.kod, ad: x.ad, kategori: x.kategori, adet: x.adet, perakende: x.perakende, toptan: x.toptan, iskonto: x.iskonto || 0 }));
       t.ekIskonto = ekG;
+      t.kampanyalar = kmp.uygulanan;
+      t.kampanyaTutar = kmp.toplam;
       t.notMusteri = not.trim();
       t.gecerlilik = sonraGun(simdi, gun);
       t.durum = durum;
@@ -468,14 +516,15 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         </section>
         <section class="kart">
           <div class="kart-bas"><h3>Ürünler</h3><small>${kalemler.length ? `${kalemler.length} kalem · ${adetToplam} adet` : 'Kod ya da ad ile arayın'}</small></div>
-          <div class="kart-govde" style="padding-bottom:14px"><${UrunArama} urunler=${urunler} ekle=${ekle} toptanGor=${toptanGor} baslangic=${demo === 'kod' ? 'EO6' : ''} /></div>
+          <div class="kart-govde" style="padding-bottom:14px"><${UrunArama} urunler=${urunler} ekle=${ekle} toptanGor=${toptanGor} baslangic=${demo === 'kod' ? 'EO6' : ''} istek=${aramaIstegi} /></div>
           ${kalemler.length ? html`
             <div class="toplu-isk"><span>Tüm satırlara iskonto</span>
               ${[0, 5, 8, 10].map((v) => html`<button class=${'chip' + (hepsi(v) ? ' aktif' : '')} onClick=${() => setKalemler((ks) => ks.map((x) => ({ ...x, iskonto: v })))}>${v ? yuzdeSayi(v) : 'Liste'}</button>`)}
             </div>
             <div class="kalem-baslik"><span></span><span>Ürün</span><span>Adet</span><span>İskonto</span><span>Tutar</span><span></span></div>
-            ${h.satirlar.map((s) => html`<${KalemSatiri} key=${s.kod} s=${s} karsi=${karsi[s.kod]} toptanGor=${toptanGor} limit=${limit} ek=${ekG}
-              degis=${(p) => degis(s.kod, p)} sil=${() => sil(s.kod)} takas=${(u) => takas(s.kod, u)} urunler=${urunler} vurgu=${vurgu === s.kod} />`)}`
+            ${h.satirlar.map((s) => html`<${KalemSatiri} key=${s.kod} s=${s} karsi=${karsi[s.kod]} toptanGor=${toptanGor} limit=${limit} ek=${ekG} kampanyaAdlari=${kmpKod[s.kod]}
+              degis=${(p) => degis(s.kod, p)} sil=${() => sil(s.kod)} takas=${(u) => takas(s.kod, u)} urunler=${urunler} vurgu=${vurgu === s.kod} />`)}
+            <${KampanyaBlok} uygulanan=${kmp.uygulanan} oneriler=${kmp.oneriler} oneriSec=${(o) => setAramaIstegi({ slot: o.slot, ad: o.ad, n: Date.now() })} />`
           : html`<div class="kalemler-bos"><${Ikon} ad="kutu" boyut=${30} /><b>Henüz ürün eklenmedi</b>Yukarıya ürün kodunu yazın ya da bir kategori seçin.${hata.kalem ? html`<div class="hata" style="color:var(--red);font-weight:600;margin-top:6px">${hata.kalem}</div>` : null}</div>`}
         </section>
       </div>
@@ -483,13 +532,15 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         <h3>Teklif özeti</h3>
         <div class="oz-satir"><span>Liste toplamı</span><b>${tl(h.liste)}</b></div>
         <div class="oz-satir eksi"><span>Satır iskontoları</span><b>${h.satirIndirim ? '−' + tl(h.satirIndirim) : tl(0)}</b></div>
-        <div class="oz-satir"><span>Ara toplam</span><b>${tl(h.ara)}</b></div>
+        ${h.kampanya ? html`<div class="oz-satir eksi"><span>Kampanya (hak ediş)</span><b>−${tl(h.kampanya)}</b></div>` : null}
+        <div class="oz-satir"><span>Ara toplam</span><b>${tl(h.kampanyali)}</b></div>
         ${ekAcik ? html`<div class="oz-ek"><span>Ek iskonto</span><${IskontoGirdi} deger=${ek} degis=${setEk} kucuk enFazla=${30} /><b class="eksi">−${tl(h.ekTutar)}</b>
             <button class="ikon-btn" onClick=${() => { setEk(0); setEkAcik(false); }} aria-label="Ek iskontoyu kaldır"><${Ikon} ad="kapat" boyut=${15} /></button></div>`
           : html`<button class="ek-ekle" onClick=${() => { setEkAcik(true); setEk(3); }}><${Ikon} ad="arti" boyut=${15} />En alta ek iskonto ekle (ör. +%3)</button>`}
         <div class="oz-genel"><span>Genel toplam</span><b>${tl(h.genel)}</b><small>${db.ayarlar.kdvNotu}</small></div>
         ${h.indirim > 0 ? html`<div class="oz-kazanc">Müşterinin kazancı <b>${tl(h.indirim)}</b> (${yuzde(h.indirimOran)})</div>` : null}
-        ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre)</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
+        ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
+        ${toptanGor && h.kampanya ? html`<small class="soluk" style="font-size:11.5px">Müşteriden ${tl(h.genel)} + Siemens'ten hak ediş ${tl(h.kampanya)}.</small>` : null}
         ${toptanGor && /demo/i.test(db.katalog.surum.ad) ? html`<small class="soluk" style="font-size:11.5px">Demo listesinde toptan fiyatlar örnektir.</small>` : null}
         <div class="ayrac"></div>
         <div class="oz-gec"><label for="gec">Geçerlilik</label>
@@ -546,7 +597,8 @@ function TeklifDetay({ k, id, yeni }) {
     return html`<${Bos} ikon="kilit" baslik="Bu teklifi görme yetkiniz yok" metin=${`${t.sube} şubesinin teklifleri yalnız yetki verilen kullanıcılara açık.`} />`;
   }
   const adim = db.ayarlar.yuvarlama;
-  const h = hesapla(t.kalemler, t.ekIskonto, adim);
+  const h = hesapla(t.kalemler, t.ekIskonto, adim, t.kampanyaTutar || 0);
+  const kmpKod = kampanyaKodlari(t.kampanyalar);
   const ku = kullaniciBul(db, t.kullaniciId);
   const durum = gercekDurum(t);
   const yon = yoneticiMi(k);
@@ -598,16 +650,18 @@ function TeklifDetay({ k, id, yeni }) {
         <div class="kart-bas"><h3>Ürünler</h3><small>${t.kalemler.length} kalem · ${iskontoOzeti(t)}</small></div>
         <div class="tablo-kap"><table class="tablo kalem-tablo"><thead><tr><th>Ürün</th><th class="sag">Adet</th><th class="sag">Liste · iskonto</th><th class="sag">Net birim</th><th class="sag">Tutar</th>${toptanGor ? html`<th class="sag gizle-mobil">Toptan</th>` : null}</tr></thead>
           <tbody>${h.satirlar.map((s) => { const u = urunBul(s.kod); return html`<tr>
-            <td><div class="urun-hucre"><${UrunGorsel} u=${u || s} boyut=${46} /><div><span class="kod">${s.kod}</span><small>${s.ad}</small></div></div></td>
+            <td><div class="urun-hucre"><${UrunGorsel} u=${u || s} boyut=${46} /><div><span class="kod">${s.kod}</span>${kmpKod[s.kod] ? html`<span class="rozet rozet-kampanya" style="margin:3px 0 2px" title=${kmpKod[s.kod].join(', ')}><${Ikon} ad="etiket" boyut=${11} />Kampanyada</span>` : null}<small>${s.ad}</small></div></div></td>
             <td class="sag">${s.adet}</td><td class="sag">${tl(s.perakende)}<small>${s.iskonto ? yuzdeSayi(s.iskonto) + ' iskonto' : 'iskontosuz'}</small></td>
             <td class="sag">${tl(s.birim)}</td><td class="sag"><b>${tl(s.toplam)}</b></td>
             ${toptanGor ? html`<td class="sag gizle-mobil soluk">${s.toptan ? tl(s.toptan) : '—'}</td>` : null}</tr>`; })}</tbody></table></div>
         <div class="toplam-kutu">
           <div class="oz-satir"><span>Liste toplamı</span><b>${tl(h.liste)}</b></div>
           ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>Satır iskontoları</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
+          ${(t.kampanyalar || []).filter((x) => x.hakedis).map((x) => html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad} <small class="soluk">(duyurulan ${x.kampanya ? tl(x.kampanya) : '—'}, hak ediş)</small></span><b>−${tl(x.hakedis)}</b></div>`)}
+          ${(t.kampanyalar || []).filter((x) => x.tur === 'hediye').map((x) => html`<div class="oz-satir"><span>Hediye: ${x.hediyeKod} (${x.ad})</span><b>0 TL</b></div>`)}
           ${t.ekIskonto ? html`<div class="oz-satir eksi"><span>Ek iskonto ${yuzdeSayi(t.ekIskonto)}</span><b>−${tl(h.ekTutar)}</b></div>` : null}
           <div class="oz-genel"><span>Genel toplam</span><b>${tl(h.genel)}</b><small>${db.ayarlar.kdvNotu} · müşterinin kazancı ${tl(h.indirim)} (${yuzde(h.indirimOran)})</small></div>
-          ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre)</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
+          ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
         </div>
       </section>
       <div class="detay-sag">
@@ -790,6 +844,102 @@ function Urunler({ k, yukleAc }) {
   </div>`;
 }
 
+// ---------- kampanyalar (bundle) ----------
+const KMP_DURUM = { aktif: ['Yayında', 'yesil'], kapali: ['Kapalı', 'gri'], bekliyor: ['Başlamadı', 'mavi'], bitti: ['Süresi doldu', 'gri'] };
+const gunYaz = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const yuvaBos = () => ({ ad: '', kategoriler: [], kodlar: [], seriler: [], haric: [] });
+function tarihAraligi(c) {
+  const f = (s) => (s ? tarih(s + 'T12:00:00', { day: 'numeric', month: 'long' }) : '');
+  if (c.baslangic && c.bitis) return `${f(c.baslangic)} – ${f(c.bitis)}`;
+  return c.bitis ? `${f(c.bitis)} tarihine kadar` : 'süresiz';
+}
+function KampanyaDuzenle({ kmp, urunler, kapat, kaydet, sil, yeniMi }) {
+  const [c, setC] = useState(kmp);
+  const katlar = kategoriler(urunler).filter((x) => x !== 'Set');
+  const al = (f, v) => setC((x) => ({ ...x, [f]: v }));
+  const yuvaAl = (i, f, v) => setC((x) => ({ ...x, slotlar: x.slotlar.map((s, j) => (j === i ? { ...s, [f]: v } : s)) }));
+  const kodListe = (s) => s.split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const metin = (a) => (a || []).join(', ');
+  const tutarAl = (v) => Math.max(0, Math.round(sayiOku(v)) || 0);
+  const gecerli = c.ad.trim() && c.slotlar.length >= 1 && (c.tur === 'hediye' ? !!c.hediyeKod : c.hakedis > 0);
+  return html`<${Modal} baslik=${yeniMi ? 'Yeni kampanya' : 'Kampanyayı düzenle'} alt="Uygun ürünler teklife girince kampanya kendiliğinden uygulanır." kapat=${kapat} genislik="cokgenis"
+    alttaki=${html`${!yeniMi ? html`<button class="btn btn-tehlike" style="margin-right:auto" onClick=${() => { sil(c.id); kapat(); toast('Kampanya silindi'); }}><${Ikon} ad="cop" boyut=${15} />Sil</button>` : null}
+      <button class="btn" onClick=${kapat}>Vazgeç</button>
+      <button class="btn btn-ana" disabled=${!gecerli} onClick=${() => { kaydet({ ...c, ad: c.ad.trim(), slotlar: c.slotlar.map((s, i) => ({ ...s, ad: s.ad.trim() || `${i + 1}. ürün` })) }); kapat(); toast('Kampanya kaydedildi'); }}>Kaydet</button>`}>
+    <div class="kmp-form">
+      <label class="alan kmp-ad"><span>Kampanya adı</span><input value=${c.ad} onInput=${(e) => al('ad', e.target.value)} placeholder="Ör. Seçili ankastre set" /></label>
+      <label class="alan"><span>Tür</span><select value=${c.tur} onChange=${(e) => al('tur', e.target.value)}><option value="indirim">İndirim (TL)</option><option value="hediye">Hediye ürün</option></select></label>
+      ${c.tur === 'hediye'
+        ? html`<label class="alan"><span>Hediye ürün kodu</span><input value=${c.hediyeKod || ''} onInput=${(e) => al('hediyeKod', e.target.value.trim().toUpperCase())} placeholder="LC63KPJ60T" /></label><span></span>`
+        : html`<label class="alan"><span>Kampanyada duyurulan indirim</span><input inputmode="numeric" value=${c.kampanya || ''} onInput=${(e) => al('kampanya', tutarAl(e.target.value))} placeholder="5.000 TL" /><small>Bilgi için; teklife yansımaz.</small></label>
+          <label class="alan"><span>Hak ediş (teklifte düşülür)</span><input inputmode="numeric" value=${c.hakedis || ''} onInput=${(e) => al('hakedis', tutarAl(e.target.value))} placeholder="3.700 TL" /><small>KDV dahil, Siemens'in ödediği tutar.</small></label>`}
+      <label class="alan"><span>Başlangıç</span><input type="date" value=${c.baslangic || ''} onInput=${(e) => al('baslangic', e.target.value)} /></label>
+      <label class="alan"><span>Bitiş</span><input type="date" value=${c.bitis || ''} onInput=${(e) => al('bitis', e.target.value)} /></label>
+      <label class="alan"><span>Kaynak</span><input value=${c.kaynak || ''} onInput=${(e) => al('kaynak', e.target.value)} placeholder="Ör. Kasım Bundle sayfası" /></label>
+    </div>
+    <h4 class="kmp-alt-baslik">Hangi ürünler birlikte alınınca?</h4>
+    <div style="display:grid;gap:8px">
+      ${c.slotlar.map((s, i) => { const uygun = urunler.filter((u) => slotUyar(s, u)); return html`<div class="yuva-duzen">
+        <label class="alan"><span>${i + 1}. ürün</span><input value=${s.ad} onInput=${(e) => yuvaAl(i, 'ad', e.target.value)} placeholder="Ör. Davlumbaz" /></label>
+        <label class="alan"><span>Ürün grubu</span><select value=${(s.kategoriler || [])[0] || ''} onChange=${(e) => yuvaAl(i, 'kategoriler', e.target.value ? [e.target.value] : [])}>
+          <option value="">Herhangi bir ürün</option>${katlar.map((x) => html`<option value=${x}>${x}</option>`)}</select></label>
+        <label class="alan"><span>Yalnız bu kodlar</span><input value=${metin(s.kodlar)} onChange=${(e) => yuvaAl(i, 'kodlar', kodListe(e.target.value))} placeholder="boşsa hepsi · HB012*" /></label>
+        <label class="alan"><span>Ya da bu seriler</span><input value=${metin(s.seriler)} onChange=${(e) => yuvaAl(i, 'seriler', e.target.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean))} placeholder="iQ300, iQ500" /></label>
+        <label class="alan"><span>Hariç kodlar</span><input value=${metin(s.haric)} onChange=${(e) => yuvaAl(i, 'haric', kodListe(e.target.value))} placeholder="HB011*, EB6C5PK80O" /></label>
+        <button class="ikon-btn" title="Bu ürünü kaldır" disabled=${c.slotlar.length <= 1} onClick=${() => setC((x) => ({ ...x, slotlar: x.slotlar.filter((_, j) => j !== i) }))}><${Ikon} ad="cop" boyut=${16} /></button>
+        <small class="yuva-uygun">${uygun.length ? `Listede ${uygun.length} uygun ürün: ${uygun.slice(0, 6).map((u) => u.kod).join(', ')}${uygun.length > 6 ? '…' : ''}` : 'Listede uygun ürün yok'}</small>
+      </div>`; })}
+      <button class="ek-ekle" onClick=${() => setC((x) => ({ ...x, slotlar: [...x.slotlar, yuvaBos()] }))}><${Ikon} ad="arti" boyut=${15} />Ürün ekle</button>
+    </div>
+    <label class="alan" style="margin-top:14px"><span>Uygulama koşulları</span><textarea rows="3" value=${c.not || ''} onInput=${(e) => al('not', e.target.value)} placeholder="Kampanya metnindeki koşullar"></textarea></label>
+    <div style="margin-top:12px"><${Anahtar} acik=${c.aktif} degis=${(v) => al('aktif', v)} etiket="Kampanya açık" aciklama="Kapalıyken yeni tekliflerde uygulanmaz; önceki teklifler kendi kampanyasıyla kalır." /></div>
+  <//>`;
+}
+function Kampanyalar({ k }) {
+  const db = useDb();
+  const [duzen, setDuzen] = useState(null);
+  useEffect(() => { document.title = 'Kampanyalar · Siemens Alsancak'; }, []);
+  const yon = yoneticiMi(k);
+  const liste = db.kampanyalar || [];
+  const urunler = db.katalog.urunler.filter((u) => u.perakende && !u.pasif);
+  const kaydet = (c) => degistir((d) => {
+    d.kampanyalar = d.kampanyalar || [];
+    const i = d.kampanyalar.findIndex((x) => x.id === c.id);
+    if (i >= 0) d.kampanyalar[i] = c; else d.kampanyalar.push(c);
+  });
+  const sil = (id) => degistir((d) => { d.kampanyalar = (d.kampanyalar || []).filter((x) => x.id !== id); });
+  const yeni = () => {
+    const n = new Date();
+    setDuzen({ yeniMi: true, c: { id: 'kmp-' + Date.now().toString(36), ad: '', tur: 'indirim', kampanya: 0, hakedis: 0, baslangic: gunYaz(new Date(n.getFullYear(), n.getMonth(), 1)), bitis: gunYaz(new Date(n.getFullYear(), n.getMonth() + 1, 0)), aktif: true, kaynak: '', slotlar: [yuvaBos(), yuvaBos()], not: '' } });
+  };
+  const kullanim = (id) => db.teklifler.filter((t) => (t.kampanyalar || []).some((x) => x.id === id)).length;
+  const yayinda = liste.filter((c) => kampanyaDurumu(c) === 'aktif').length;
+  return html`<div>
+    <div class="sayfa-bas"><div><h1>Kampanyalar</h1><p>Siemens'in aylık bundle kampanyaları · ${yayinda} kampanya yayında</p></div>
+      ${yon ? html`<div class="eylemler"><button class="btn btn-ana" onClick=${yeni}><${Ikon} ad="arti" boyut=${16} />Yeni kampanya</button></div>` : null}</div>
+    <div class="serit gri"><${Ikon} ad="bilgi" /><div><b>Teklife duyurulan indirim değil, hak ediş düşülür</b>
+      <small>Kampanya "5.000 TL indirim" diyor, Siemens bize 3.700 TL hak ediş ödüyor: teklifte 3.700 TL düşülür ve bu tutar kâr hesabına geri eklenir. Uygun ürünler teklife girince kampanya kendiliğinden uygulanır; tek ürün eksikse sistem önerir. Bir ürün aynı anda tek kampanyada kullanılır, hazır set fiyatlarına kampanya ayrıca eklenmez.</small></div></div>
+    <div class="kmp-izgara">${liste.map((c) => {
+      const d = kampanyaDurumu(c);
+      const [dAd, dRenk] = KMP_DURUM[d];
+      const hediye = c.tur === 'hediye' ? urunBul(c.hediyeKod) : null;
+      return html`<section class=${'kart kmp-kart' + (d !== 'aktif' ? ' soluk-kart' : '')}>
+        <div class="kmp-kart-bas"><div><h3>${c.ad}</h3><small>${tarihAraligi(c)}${c.kaynak ? ' · ' + c.kaynak : ''}</small></div><span class=${'durum durum-' + dRenk}>${dAd}</span></div>
+        <div class="kmp-yuvalar">${c.slotlar.map((s, i) => html`${i ? html`<span class="kmp-arti">+</span>` : null}<span class="kmp-yuva">${s.ad}<small>${(s.kategoriler || []).length ? kategoriKisa(s.kategoriler[0]) : 'herhangi'} · ${urunler.filter((u) => slotUyar(s, u)).length} uygun</small></span>`)}</div>
+        ${c.tur === 'hediye'
+          ? html`<div class="kmp-tutarlar"><div class="kmp-tutar yansiyan"><small>Hediye ürün</small><b>${c.hediyeKod || '—'}</b></div><div class="kmp-tutar"><small>Değeri</small><b>${hediye && hediye.perakende ? tl(hediye.perakende) : '—'}</b></div></div>`
+          : html`<div class="kmp-tutarlar"><div class="kmp-tutar duyurulan"><small>Kampanyada duyurulan</small><b>${c.kampanya ? tl(c.kampanya) : '—'}</b></div><div class="kmp-tutar yansiyan"><small>Teklifte düşülen (hak ediş)</small><b>${tl(c.hakedis)}</b></div></div>`}
+        ${c.not ? html`<p class="kmp-not">${c.not}</p>` : null}
+        <div class="kmp-alt-satir"><small class="soluk">${kullanim(c.id)} teklifte uygulandı</small>
+          ${yon ? html`<div style="display:flex;gap:10px;align-items:center"><${Anahtar} acik=${c.aktif} degis=${(v) => kaydet({ ...c, aktif: v })} etiket="Açık" />
+            <button class="btn btn-mini" onClick=${() => setDuzen({ yeniMi: false, c: JSON.parse(JSON.stringify(c)) })}><${Ikon} ad="kalem" boyut=${13} />Düzenle</button></div>` : null}</div>
+      </section>`;
+    })}</div>
+    ${!liste.length ? html`<${Bos} ikon="etiket" baslik="Kampanya yok" metin="Ayın bundle kampanyalarını buradan ekleyin." />` : null}
+    ${duzen ? html`<${KampanyaDuzenle} kmp=${duzen.c} yeniMi=${duzen.yeniMi} urunler=${urunler} kaydet=${kaydet} sil=${sil} kapat=${() => setDuzen(null)} />` : null}
+  </div>`;
+}
+
 // ---------- yönetim ----------
 function Yonetim({ k }) {
   const db = useDb();
@@ -852,6 +1002,7 @@ function App() {
   else if (s === 'teklifler') sayfa = html`<${Teklifler} k=${k} key=${'tl-' + k.id} />`;
   else if (s === 'musteriler') sayfa = html`<${Musteriler} k=${k} key=${'ms-' + k.id} />`;
   else if (s === 'urunler') sayfa = html`<${Urunler} k=${k} yukleAc=${r.sorgu.has('yukle')} key=${'ur-' + k.id} />`;
+  else if (s === 'kampanyalar') sayfa = html`<${Kampanyalar} k=${k} key=${'kmp-' + k.id} />`;
   else if (s === 'yonetim' && yoneticiMi(k)) sayfa = html`<${Yonetim} k=${k} />`;
   else sayfa = html`<${Bos} baslik="Sayfa bulunamadı" metin="Soldaki menüden devam edin." />`;
   if (s === 'ozet') document.title = 'Özet · Siemens Alsancak Teklif Sistemi';

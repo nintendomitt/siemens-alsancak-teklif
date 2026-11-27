@@ -1,7 +1,7 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=2';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=2';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=3';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=3';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 
@@ -57,7 +57,10 @@ export function MusteriTeklif({ paket, onizleme }) {
   const d = veri();
   const adim = p.r || 10;
   const kalemler = p.l.map(([kod, ad, adet, perakende, iskonto]) => ({ kod, ad, adet, perakende, iskonto, u: urunBul(kod) }));
-  const h = hesapla(kalemler, p.e, adim);
+  const kampanyalar = (p.k || []).map(([ad, tutar, kodlar]) => ({ ad, tutar, kodlar: kodlar || [] }));
+  const hediyeler = (p.hd || []).map(([ad, kod]) => ({ ad, kod, u: urunBul(kod) }));
+  const kmpKodlar = new Set(kampanyalar.flatMap((x) => x.kodlar));
+  const h = hesapla(kalemler, p.e, adim, kampanyalar.reduce((a, x) => a + x.tutar, 0));
   const kalan = kalanGun(p.g);
   const gecti = kalan < 0;
   const tel = (d && d.ayarlar.merkezTel) || '0850 307 02 57';
@@ -90,7 +93,7 @@ export function MusteriTeklif({ paket, onizleme }) {
         <div class="mt-urunler">${h.satirlar.map((s) => html`<article class="mt-urun" key=${s.kod}>
           <button class="mt-urun-gorsel" onClick=${() => setDetay(s)} aria-label=${s.kod + ' ayrıntı'}><${UrunGorsel} u=${s.u || s} boyut=${96} /></button>
           <div class="mt-urun-bilgi">
-            <button class="mt-kod" onClick=${() => setDetay(s)}>${s.kod}<${Ikon} ad="bilgi" boyut=${14} /></button>
+            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.kod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}</div>
             <h3>${s.u ? s.u.ad : s.ad}</h3>
             ${s.u && s.u.kategori === 'Set' ? html`<p class="mt-set">${(s.u.parcalar || []).length} parçalı set${s.u.setAvantaj ? ` · set avantajı ${tl(s.u.setAvantaj)}` : ''}</p>` : null}
             <div class="mt-fiyat">${s.iskonto ? html`<s>${tl(s.perakende)}</s>` : null}<b>${tl(s.birim)}</b>${s.iskonto ? html`<em>${yuzdeYaz(s.iskonto)} indirim</em>` : null}</div>
@@ -101,7 +104,9 @@ export function MusteriTeklif({ paket, onizleme }) {
       <section class="mt-ozet">
         <div class="oz-satir"><span>Liste fiyatı toplamı</span><b>${tl(h.liste)}</b></div>
         ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>Ürün indirimleri</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
+        ${kampanyalar.map((x) => html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad}</span><b>−${tl(x.tutar)}</b></div>`)}
         ${p.e ? html`<div class="oz-satir eksi"><span>Size özel ek indirim (${yuzdeSayi(p.e)})</span><b>−${tl(h.ekTutar)}</b></div>` : null}
+        ${hediyeler.map((x) => html`<div class="oz-satir"><span>Hediye: ${x.u ? x.u.ad : x.kod}</span><b class="yesil">Hediye</b></div>`)}
         <div class="oz-genel"><span>Ödenecek tutar</span><b>${tl(h.genel)}</b><small>${(d && d.ayarlar.kdvNotu) || 'Fiyatlara KDV dahildir.'}</small></div>
       </section>
       ${p.n ? html`<section class="mt-not"><${Ikon} ad="mesaj" boyut=${18} /><div><b>Mağazanın notu</b><p>${p.n}</p></div></section>` : null}
