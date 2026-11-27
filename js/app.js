@@ -6,10 +6,10 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink, sayiOku,
   kampanyaHesapla, kampanyaDurumu, slotUyar,
-} from './temel.js?v=3';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js?v=3';
-import { MusteriTeklif } from './musteri.js?v=3';
-import { ListeYukle, sablonIndir } from './yukle.js?v=3';
+} from './temel.js?v=4';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js?v=4';
+import { MusteriTeklif } from './musteri.js?v=4';
+import { ListeYukle, sablonIndir } from './yukle.js?v=4';
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
@@ -27,19 +27,21 @@ const kampanyaKodlari = (kampanyalar) => {
   return m;
 };
 // kampanya bloğu: uygulanan kampanyalar ve tek ürün eksik olanların önerisi
-function KampanyaBlok({ uygulanan, oneriler, oneriSec }) {
-  if (!uygulanan.length && !(oneriler || []).length) return null;
+function KampanyaBlok({ uygulanan, oneriler, oneriSec, kapat, kapali, geriAc }) {
+  if (!uygulanan.length && !(oneriler || []).length && !(kapali || []).length) return null;
   return html`<div class="kampanya-blok">
     ${uygulanan.map((k) => html`<div class=${'kmp-satir ' + (k.tur === 'hediye' ? 'hediye' : 'uygulandi')}>
       <span class="kmp-ikon"><${Ikon} ad=${k.tur === 'hediye' ? 'kutu' : 'etiket'} boyut=${16} /></span>
       <div><b>${k.ad}</b><small>${k.kodlar.join(' + ')}${k.tur === 'hediye' ? ` · ${k.hediyeKod} hediye` : ` · duyurulan ${k.kampanya ? tl(k.kampanya) : '—'} · teklife hak ediş ${tl(k.hakedis)}`}</small></div>
-      ${k.tur === 'hediye' ? html`<span class="rozet rozet-teal">Hediye</span>` : html`<b class="eksi">−${tl(k.hakedis)}</b>`}
+      <span class="kmp-sag">${k.tur === 'hediye' ? html`<span class="rozet rozet-teal">Hediye</span>` : html`<b class="eksi">−${tl(k.hakedis)}</b>`}
+        ${kapat ? html`<button class="ikon-btn kmp-kapat" title="Bu teklifte uygulama" aria-label="Bu teklifte uygulama" onClick=${() => kapat(k.id)}><${Ikon} ad="kapat" boyut=${14} /></button>` : null}</span>
     </div>`)}
     ${(oneriler || []).map((o) => html`<div class="kmp-satir oneri">
       <span class="kmp-ikon"><${Ikon} ad="arti" boyut=${16} /></span>
-      <div><b>${o.slot.ad} eklenirse kampanya uygulanır</b><small>${o.ad}${o.tutar ? ` · teklifte ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small></div>
+      <div><b>${o.slot.ad} ${o.degisim ? 'seçilirse' : 'eklenirse'} kampanya uygulanır</b><small>${o.ad}${o.tutar ? ` · teklifte ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small></div>
       ${oneriSec ? html`<button class="btn btn-mini btn-ikincil" onClick=${() => oneriSec(o)}>Uygun ürünler</button>` : null}
     </div>`)}
+    ${(kapali || []).length ? html`<div class="kmp-kapali"><${Ikon} ad="bilgi" boyut=${14} />Bu teklifte uygulanmayan: ${kapali.map((x, i) => html`${i ? ', ' : ''}<button class="baglanti" onClick=${() => geriAc(x.id)}>${x.ad} (geri al)</button>`)}</div>` : null}
   </div>`;
 }
 function ozetSatiri(u) {
@@ -398,9 +400,11 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const [gerekce, setGerekce] = useState('');
   const [vurgu, setVurgu] = useState(null);
   const [aramaIstegi, setAramaIstegi] = useState(null);
+  const [kapaliKmp, setKapaliKmp] = useState([]); // bu teklifte elle kapatılan kampanyalar
   useEffect(() => { document.title = (duzenleId ? duzenleId + ' düzenle' : 'Yeni teklif') + ' · Siemens Alsancak'; }, []);
   const ekG = ekAcik ? ek : 0;
-  const kmp = useMemo(() => kampanyaHesapla(kalemler, db.kampanyalar || [], new Date().toISOString()), [kalemler, db.kampanyalar]);
+  const kmp = useMemo(() => kampanyaHesapla(kalemler, (db.kampanyalar || []).filter((c) => !kapaliKmp.includes(c.id)), new Date().toISOString()), [kalemler, db.kampanyalar, kapaliKmp]);
+  const kapaliListe = (db.kampanyalar || []).filter((c) => kapaliKmp.includes(c.id));
   const kmpKod = kampanyaKodlari(kmp.uygulanan);
   const h = hesapla(kalemler, ekG, adim, kmp.toplam);
   const onceki = useMemo(() => oncekiTeklifler(db, musteri, duzenleId), [musteri.tel, musteri.ad, db.teklifler.length]);
@@ -524,7 +528,8 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
             <div class="kalem-baslik"><span></span><span>Ürün</span><span>Adet</span><span>İskonto</span><span>Tutar</span><span></span></div>
             ${h.satirlar.map((s) => html`<${KalemSatiri} key=${s.kod} s=${s} karsi=${karsi[s.kod]} toptanGor=${toptanGor} limit=${limit} ek=${ekG} kampanyaAdlari=${kmpKod[s.kod]}
               degis=${(p) => degis(s.kod, p)} sil=${() => sil(s.kod)} takas=${(u) => takas(s.kod, u)} urunler=${urunler} vurgu=${vurgu === s.kod} />`)}
-            <${KampanyaBlok} uygulanan=${kmp.uygulanan} oneriler=${kmp.oneriler} oneriSec=${(o) => setAramaIstegi({ slot: o.slot, ad: o.ad, n: Date.now() })} />`
+            <${KampanyaBlok} uygulanan=${kmp.uygulanan} oneriler=${kmp.oneriler} oneriSec=${(o) => setAramaIstegi({ slot: o.slot, ad: o.ad, n: Date.now() })}
+              kapat=${(id) => setKapaliKmp((x) => [...x, id])} kapali=${kapaliListe} geriAc=${(id) => setKapaliKmp((x) => x.filter((y) => y !== id))} />`
           : html`<div class="kalemler-bos"><${Ikon} ad="kutu" boyut=${30} /><b>Henüz ürün eklenmedi</b>Yukarıya ürün kodunu yazın ya da bir kategori seçin.${hata.kalem ? html`<div class="hata" style="color:var(--red);font-weight:600;margin-top:6px">${hata.kalem}</div>` : null}</div>`}
         </section>
       </div>
@@ -855,8 +860,13 @@ function tarihAraligi(c) {
 }
 function KampanyaDuzenle({ kmp, urunler, kapat, kaydet, sil, yeniMi }) {
   const [c, setC] = useState(kmp);
-  const katlar = kategoriler(urunler).filter((x) => x !== 'Set');
+  const katlar = [...new Set(kategoriler(urunler).filter((x) => x !== 'Set').concat(['Derin Dondurucu'], c.slotlar.flatMap((s) => s.kategoriler || [])))];
   const al = (f, v) => setC((x) => ({ ...x, [f]: v }));
+  const katDegis = (i, kat) => setC((x) => ({ ...x, slotlar: x.slotlar.map((s, j) => {
+    if (j !== i) return s;
+    const v = s.kategoriler || [];
+    return { ...s, kategoriler: v.includes(kat) ? v.filter((y) => y !== kat) : [...v, kat] };
+  }) }));
   const yuvaAl = (i, f, v) => setC((x) => ({ ...x, slotlar: x.slotlar.map((s, j) => (j === i ? { ...s, [f]: v } : s)) }));
   const kodListe = (s) => s.split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
   const metin = (a) => (a || []).join(', ');
@@ -867,7 +877,8 @@ function KampanyaDuzenle({ kmp, urunler, kapat, kaydet, sil, yeniMi }) {
       <button class="btn" onClick=${kapat}>Vazgeç</button>
       <button class="btn btn-ana" disabled=${!gecerli} onClick=${() => { kaydet({ ...c, ad: c.ad.trim(), slotlar: c.slotlar.map((s, i) => ({ ...s, ad: s.ad.trim() || `${i + 1}. ürün` })) }); kapat(); toast('Kampanya kaydedildi'); }}>Kaydet</button>`}>
     <div class="kmp-form">
-      <label class="alan kmp-ad"><span>Kampanya adı</span><input value=${c.ad} onInput=${(e) => al('ad', e.target.value)} placeholder="Ör. Seçili ankastre set" /></label>
+      <label class="alan kmp-ad"><span>Kampanya adı (Siemens'in yazdığı gibi)</span><input value=${c.ad} onInput=${(e) => al('ad', e.target.value)} placeholder="Ör. Seçili ankastre set alımına 5.000 TL indirim" /></label>
+      <label class="alan kmp-ad"><span>Müşterinin göreceği ad</span><input value=${c.musteriAd || ''} onInput=${(e) => al('musteriAd', e.target.value)} placeholder="Ör. Ankastre set kampanyası" /><small>Teklif linkinde bu yazar; duyurulan indirim ve hak ediş müşteriye gösterilmez.</small></label>
       <label class="alan"><span>Tür</span><select value=${c.tur} onChange=${(e) => al('tur', e.target.value)}><option value="indirim">İndirim (TL)</option><option value="hediye">Hediye ürün</option></select></label>
       ${c.tur === 'hediye'
         ? html`<label class="alan"><span>Hediye ürün kodu</span><input value=${c.hediyeKod || ''} onInput=${(e) => al('hediyeKod', e.target.value.trim().toUpperCase())} placeholder="LC63KPJ60T" /></label><span></span>`
@@ -881,12 +892,14 @@ function KampanyaDuzenle({ kmp, urunler, kapat, kaydet, sil, yeniMi }) {
     <div style="display:grid;gap:8px">
       ${c.slotlar.map((s, i) => { const uygun = urunler.filter((u) => slotUyar(s, u)); return html`<div class="yuva-duzen">
         <label class="alan"><span>${i + 1}. ürün</span><input value=${s.ad} onInput=${(e) => yuvaAl(i, 'ad', e.target.value)} placeholder="Ör. Davlumbaz" /></label>
-        <label class="alan"><span>Ürün grubu</span><select value=${(s.kategoriler || [])[0] || ''} onChange=${(e) => yuvaAl(i, 'kategoriler', e.target.value ? [e.target.value] : [])}>
-          <option value="">Herhangi bir ürün</option>${katlar.map((x) => html`<option value=${x}>${x}</option>`)}</select></label>
         <label class="alan"><span>Yalnız bu kodlar</span><input value=${metin(s.kodlar)} onChange=${(e) => yuvaAl(i, 'kodlar', kodListe(e.target.value))} placeholder="boşsa hepsi · HB012*" /></label>
         <label class="alan"><span>Ya da bu seriler</span><input value=${metin(s.seriler)} onChange=${(e) => yuvaAl(i, 'seriler', e.target.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean))} placeholder="iQ300, iQ500" /></label>
         <label class="alan"><span>Hariç kodlar</span><input value=${metin(s.haric)} onChange=${(e) => yuvaAl(i, 'haric', kodListe(e.target.value))} placeholder="HB011*, EB6C5PK80O" /></label>
         <button class="ikon-btn" title="Bu ürünü kaldır" disabled=${c.slotlar.length <= 1} onClick=${() => setC((x) => ({ ...x, slotlar: x.slotlar.filter((_, j) => j !== i) }))}><${Ikon} ad="cop" boyut=${16} /></button>
+        <div class="alan yuva-gruplar"><span>Ürün grubu</span><div class="kat-secim">
+          <button type="button" class=${'chip mini' + (!(s.kategoriler || []).length ? ' aktif' : '')} onClick=${() => yuvaAl(i, 'kategoriler', [])}>Herhangi bir ürün</button>
+          ${katlar.map((x) => html`<button type="button" class=${'chip mini' + ((s.kategoriler || []).includes(x) ? ' aktif' : '')} onClick=${() => katDegis(i, x)}>${kategoriKisa(x)}</button>`)}
+        </div></div>
         <small class="yuva-uygun">${uygun.length ? `Listede ${uygun.length} uygun ürün: ${uygun.slice(0, 6).map((u) => u.kod).join(', ')}${uygun.length > 6 ? '…' : ''}` : 'Listede uygun ürün yok'}</small>
       </div>`; })}
       <button class="ek-ekle" onClick=${() => setC((x) => ({ ...x, slotlar: [...x.slotlar, yuvaBos()] }))}><${Ikon} ad="arti" boyut=${15} />Ürün ekle</button>
@@ -910,7 +923,7 @@ function Kampanyalar({ k }) {
   const sil = (id) => degistir((d) => { d.kampanyalar = (d.kampanyalar || []).filter((x) => x.id !== id); });
   const yeni = () => {
     const n = new Date();
-    setDuzen({ yeniMi: true, c: { id: 'kmp-' + Date.now().toString(36), ad: '', tur: 'indirim', kampanya: 0, hakedis: 0, baslangic: gunYaz(new Date(n.getFullYear(), n.getMonth(), 1)), bitis: gunYaz(new Date(n.getFullYear(), n.getMonth() + 1, 0)), aktif: true, kaynak: '', slotlar: [yuvaBos(), yuvaBos()], not: '' } });
+    setDuzen({ yeniMi: true, c: { id: 'kmp-' + Date.now().toString(36), ad: '', musteriAd: '', tur: 'indirim', kampanya: 0, hakedis: 0, baslangic: gunYaz(new Date(n.getFullYear(), n.getMonth(), 1)), bitis: gunYaz(new Date(n.getFullYear(), n.getMonth() + 1, 0)), aktif: true, kaynak: '', slotlar: [yuvaBos(), yuvaBos()], not: '' } });
   };
   const kullanim = (id) => db.teklifler.filter((t) => (t.kampanyalar || []).some((x) => x.id === id)).length;
   const yayinda = liste.filter((c) => kampanyaDurumu(c) === 'aktif').length;
@@ -924,8 +937,8 @@ function Kampanyalar({ k }) {
       const [dAd, dRenk] = KMP_DURUM[d];
       const hediye = c.tur === 'hediye' ? urunBul(c.hediyeKod) : null;
       return html`<section class=${'kart kmp-kart' + (d !== 'aktif' ? ' soluk-kart' : '')}>
-        <div class="kmp-kart-bas"><div><h3>${c.ad}</h3><small>${tarihAraligi(c)}${c.kaynak ? ' · ' + c.kaynak : ''}</small></div><span class=${'durum durum-' + dRenk}>${dAd}</span></div>
-        <div class="kmp-yuvalar">${c.slotlar.map((s, i) => html`${i ? html`<span class="kmp-arti">+</span>` : null}<span class="kmp-yuva">${s.ad}<small>${(s.kategoriler || []).length ? kategoriKisa(s.kategoriler[0]) : 'herhangi'} · ${urunler.filter((u) => slotUyar(s, u)).length} uygun</small></span>`)}</div>
+        <div class="kmp-kart-bas"><div><h3>${c.ad}</h3><small>${tarihAraligi(c)}${c.kaynak ? ' · ' + c.kaynak : ''}${c.musteriAd ? html`<br />Müşteri görür: “${c.musteriAd}”` : ''}</small></div><span class=${'durum durum-' + dRenk}>${dAd}</span></div>
+        <div class="kmp-yuvalar">${c.slotlar.map((s, i) => html`${i ? html`<span class="kmp-arti">+</span>` : null}<span class="kmp-yuva">${s.ad}<small>${(s.kategoriler || []).length ? s.kategoriler.map(kategoriKisa).join(' / ') : 'herhangi bir ürün'}${(s.kodlar || []).length ? ` · ${s.kodlar.length} model` : ''} · listede ${urunler.filter((u) => slotUyar(s, u)).length}</small></span>`)}</div>
         ${c.tur === 'hediye'
           ? html`<div class="kmp-tutarlar"><div class="kmp-tutar yansiyan"><small>Hediye ürün</small><b>${c.hediyeKod || '—'}</b></div><div class="kmp-tutar"><small>Değeri</small><b>${hediye && hediye.perakende ? tl(hediye.perakende) : '—'}</b></div></div>`
           : html`<div class="kmp-tutarlar"><div class="kmp-tutar duyurulan"><small>Kampanyada duyurulan</small><b>${c.kampanya ? tl(c.kampanya) : '—'}</b></div><div class="kmp-tutar yansiyan"><small>Teklifte düşülen (hak ediş)</small><b>${tl(c.hakedis)}</b></div></div>`}

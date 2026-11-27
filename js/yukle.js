@@ -1,8 +1,8 @@
 // Fiyat listesi yükleme: Excel / CSV / Google E-Tablo bağlantısı (dinamik liste)
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
-import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri } from './temel.js?v=3';
-import { DEMO_KATALOG } from './katalog.js?v=3';
-import { Ikon, Modal, toast } from './ui.js?v=3';
+import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri } from './temel.js?v=4';
+import { DEMO_KATALOG } from './katalog.js?v=4';
+import { Ikon, Modal, toast } from './ui.js?v=4';
 
 // ---------- okuma ----------
 let xlsxSoz = null;
@@ -63,7 +63,7 @@ const ALANLAR = [
   { ad: 'perakende', etiket: 'Perakende fiyat', zorunlu: true, re: /(perakende|satış|satis|tsf|yeni fiyat|liste|online özel|^fiyat)/ },
   { ad: 'toptan', etiket: 'Toptan fiyat', re: /(toptan|bayi|alış|alis|maliyet|net fiyat)/ },
   { ad: 'ad', etiket: 'Ürün adı', re: /(ürün ?adı|urun ?adi|açıklama|aciklama|tanım|tanim|^ad$|isim)/ },
-  { ad: 'kategori', etiket: 'Kategori', re: /(kategori|grup|^tür|^tur)/ },
+  { ad: 'kategori', etiket: 'Kategori', re: /(kategori|grup|grub|^tür|^tur)/ },
 ];
 const KOD_RE = /^[A-Z0-9][A-Z0-9\-/.]{3,}$/;
 function baslikBul(satirlar) {
@@ -117,7 +117,9 @@ function karsilastir(mevcut, yeniler) {
 function zenginlestir(y) {
   const bilinen = DEMO_KATALOG.find((u) => u.kod === y.kod);
   if (bilinen) return { ...bilinen, perakende: y.perakende, toptan: y.toptan || bilinen.toptan, pasif: false };
-  return { kod: y.kod, ad: y.ad || y.kod, kategori: y.kategori || kategoriTahmin(y.kod), seri: '', gorsel: null, ozellik: [], oneCikan: [], perakende: y.perakende, toptan: y.toptan };
+  // kategori önce koddan (kampanya kurallarıyla aynı adlar), bulunamazsa dosyadaki grup
+  const tahmin = kategoriTahmin(y.kod);
+  return { kod: y.kod, ad: y.ad || y.kod, kategori: tahmin !== 'Diğer' ? tahmin : (y.kategori || 'Diğer'), grup: y.kategori || '', seri: '', gorsel: null, ozellik: [], oneCikan: [], perakende: y.perakende, toptan: y.toptan };
 }
 export function sablonIndir(urunler) {
   const satir = [['Ürün Kodu', 'Ürün Adı', 'Kategori', 'Toptan Fiyat', 'Perakende Fiyat']]

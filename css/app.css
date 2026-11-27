@@ -752,7 +752,7 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
 .kmp-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .kmp-form .kmp-ad { grid-column: span 2; }
 .kmp-alt-baslik { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin: 18px 0 8px; }
-.yuva-duzen { display: grid; grid-template-columns: 1.1fr 1.1fr 1.2fr 1fr 1.2fr 34px; gap: 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: #FAFBFB; }
+.yuva-duzen { display: grid; grid-template-columns: 1.1fr 1.4fr 1fr 1.4fr 34px; gap: 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: #FAFBFB; }
 .yuva-duzen .alan > span { font-size: 11.5px; }
 .yuva-duzen input, .yuva-duzen select { height: 36px; font-size: 13px; }
 .yuva-uygun { grid-column: 1 / -1; font-size: 11.5px; color: var(--teal-700); }
@@ -764,3 +764,12 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
 
 .oz-satir { gap: 12px; }
 .oz-satir b { white-space: nowrap; }
+
+.yuva-gruplar { grid-column: 1 / -1; }
+.kat-secim { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip.mini { height: 26px; padding: 0 10px; font-size: 12px; }
+.kmp-sag { display: inline-flex; align-items: center; gap: 4px; }
+.kmp-kapat { width: 26px; height: 26px; color: var(--faint); }
+.kmp-kapat:hover { color: var(--red); background: var(--red-50); }
+.kmp-kapali { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); padding: 2px 4px; }
+.baglanti { border: 0; background: none; padding: 0; color: var(--teal-700); font-weight: 600; text-decoration: underline; font-size: 12.5px; }

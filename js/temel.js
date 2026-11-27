@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=3';
+import { DEMO_KATALOG } from './katalog.js?v=4';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -119,8 +119,9 @@ export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - ka
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
 // ---------- depolama ----------
-const ANAHTAR = 'sa-teklif-demo-v2';
-const ESKI_ANAHTAR = 'sa-teklif-demo-v1';
+const SURUM = 3;
+const ANAHTAR = 'sa-teklif-demo-v3';
+const ESKI_ANAHTARLAR = ['sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
 const TOHUM_IDLER = ['TK-0131', 'TK-0132', 'TK-0133', 'TK-0134', 'TK-0135', 'TK-0136', 'TK-0137', 'TK-0138', 'TK-0139', 'TK-0140'];
 let db = null;
 const dinleyiciler = new Set();
@@ -131,20 +132,23 @@ export function dbYukle() {
     const s = localStorage.getItem(ANAHTAR);
     if (s) {
       const d = JSON.parse(s);
-      if (d && d.surum === 2) { db = d; return db; }
+      if (d && d.surum === SURUM) { db = d; return db; }
     }
   } catch (e) { /* bozuk veri → yeniden tohumla */ }
   db = tohumla();
-  // önceki demo sürümünde açılmış teklifleri ve oturumu taşı (kampanyasız kayıtlar olarak)
+  // önceki demo sürümünde kullanıcının açtığı teklifleri, eklediği kampanyaları ve oturumu taşı
   try {
-    const eski = JSON.parse(localStorage.getItem(ESKI_ANAHTAR) || 'null');
+    const anahtar = ESKI_ANAHTARLAR.find((a) => localStorage.getItem(a));
+    const eski = anahtar ? JSON.parse(localStorage.getItem(anahtar)) : null;
     if (eski && Array.isArray(eski.teklifler)) {
       const kendi = eski.teklifler.filter((t) => !TOHUM_IDLER.includes(t.id));
       db.teklifler.push(...kendi.map((t) => ({ ...t, kampanyalar: t.kampanyalar || [], kampanyaTutar: t.kampanyaTutar || 0 })));
+      const varsayilanId = new Set(db.kampanyalar.map((k) => k.id).concat(['kmp-kurutma', 'kmp-camasir-bulasik', 'kmp-davlumbaz-hediye']));
+      db.kampanyalar.push(...(eski.kampanyalar || []).filter((k) => !varsayilanId.has(k.id)));
       db.sayac = Math.max(db.sayac, eski.sayac || 0);
       if (eski.oturum) db.oturum = eski.oturum;
     }
-    localStorage.removeItem(ESKI_ANAHTAR);
+    ESKI_ANAHTARLAR.forEach((a) => localStorage.removeItem(a));
   } catch (e) { /* eski veri okunamadı */ }
   kaydet();
   return db;
@@ -218,7 +222,7 @@ export function kategoriler(urunler) {
 }
 export const kategoriKisa = (k) => ({ 'Çamaşır Makinesi': 'Çamaşır', 'Kurutma Makinesi': 'Kurutma', 'Bulaşık Makinesi': 'Bulaşık', 'Kahve Makinesi': 'Kahve', 'Ankastre Fırın': 'Fırın' }[k] || k);
 export function kategoriTahmin(kod) {
-  const p = [['KG', 'Buzdolabı'], ['KD', 'Buzdolabı'], ['KI', 'Buzdolabı'], ['WG', 'Çamaşır Makinesi'], ['WM', 'Çamaşır Makinesi'], ['WQ', 'Kurutma Makinesi'], ['WT', 'Kurutma Makinesi'], ['SN', 'Bulaşık Makinesi'], ['SR', 'Bulaşık Makinesi'], ['VS', 'Süpürge'], ['BC', 'Süpürge'], ['TE', 'Kahve Makinesi'], ['TP', 'Kahve Makinesi'], ['TQ', 'Kahve Makinesi'], ['HB', 'Ankastre Fırın'], ['HI', 'Ankastre Fırın'], ['HU', 'Ankastre Fırın'], ['EO', 'Ocak'], ['EB', 'Ocak'], ['EC', 'Ocak'], ['EX', 'Ocak'], ['ET', 'Ocak'], ['LC', 'Davlumbaz'], ['LI', 'Davlumbaz'], ['SET', 'Set']];
+  const p = [['KG', 'Buzdolabı'], ['KD', 'Buzdolabı'], ['KI', 'Buzdolabı'], ['WG', 'Çamaşır Makinesi'], ['WM', 'Çamaşır Makinesi'], ['WQ', 'Kurutma Makinesi'], ['WT', 'Kurutma Makinesi'], ['SN', 'Bulaşık Makinesi'], ['SR', 'Bulaşık Makinesi'], ['VS', 'Süpürge'], ['BC', 'Süpürge'], ['TE', 'Kahve Makinesi'], ['TP', 'Kahve Makinesi'], ['TQ', 'Kahve Makinesi'], ['HB', 'Ankastre Fırın'], ['HI', 'Ankastre Fırın'], ['HU', 'Ankastre Fırın'], ['EO', 'Ocak'], ['EB', 'Ocak'], ['EC', 'Ocak'], ['EX', 'Ocak'], ['ET', 'Ocak'], ['LC', 'Davlumbaz'], ['LI', 'Davlumbaz'], ['GS', 'Derin Dondurucu'], ['GI', 'Derin Dondurucu'], ['SET', 'Set']];
   const k = String(kod || '').toUpperCase();
   const m = p.find(([a]) => k.startsWith(a));
   return m ? m[1] : 'Diğer';
@@ -294,7 +298,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   ara(new Set(birimler.map((b) => b.i)), [], 0, 0);
   const kullanilan = new Set(en.secim.flatMap((s) => s.es));
   const uygulanan = en.secim.map(({ k, es }) => ({
-    id: k.id, ad: k.ad, tur: k.tur || 'indirim', kampanya: k.kampanya || 0,
+    id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', tur: k.tur || 'indirim', kampanya: k.kampanya || 0,
     hakedis: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.tur === 'hediye' ? k.hediyeKod : null,
     kodlar: es.map((i) => birimler[i].kod),
   }));
@@ -311,41 +315,50 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
       if (b) { alinan.add(b.i); if ((sl.kategoriler || []).length || (sl.kodlar || []).length || (sl.seriler || []).length) ozelDolu++; } else eksik.push(si);
     });
     if (eksik.length === 1 && ozelDolu >= 1) {
-      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.hediyeKod || null, slot: k.slotlar[eksik[0]] });
+      const sl = k.slotlar[eksik[0]];
+      // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
+      const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
+      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.hediyeKod || null, slot: sl, degisim });
     }
   }
+  oneriler.sort((a, b) => b.tutar - a.tutar);
   return { uygulanan, toplam: uygulanan.reduce((a, x) => a + x.hakedis, 0), oneriler };
 }
 const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: kategoriler || [], kodlar: kodlar || [], seriler: seriler || [], haric: haric || [] });
+// Kasım 2026: "2026 KASIM DİNAMİK FİYAT" dosyasının KASIM BUNDLE sayfası (hak edişler FİYAT TEKLİF ET sayfasındaki bundle seçimiyle aynı)
+const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu'];
+const GIRIS_OCAK = ['EB6C5PK80O', 'EB6C5PB82O'];
+const GIRIS_DAVLUMBAZ = ['LC64PCC20T', 'LC64PCC50T', 'LC64PCC60T'];
 export function varsayilanKampanyalar() {
+  const kasim = { baslangic: '2026-11-01', bitis: '2026-11-30', aktif: true, kaynak: 'Kasım Bundle sayfası', tur: 'indirim' };
   return [
     {
-      id: 'kmp-ankastre-set', ad: 'Seçili ankastre set (fırın + ocak + davlumbaz)', tur: 'indirim', kampanya: 5000, hakedis: 3700,
-      baslangic: '2026-11-01', bitis: '2026-11-30', aktif: true, kaynak: 'Kasım Bundle sayfası',
+      ...kasim, id: 'kmp-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000,
+      slotlar: [yuva('Beyaz eşya', LDA), yuva('İkinci beyaz eşya', LDA)],
+      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. Geçerli ürünler: buzdolabı, çamaşır, bulaşık, derin dondurucu.",
+    },
+    {
+      ...kasim, id: 'kmp-kurutma-lda', ad: 'Seçili beyaz eşya + kurutma makinesi: 10.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 10000, hakedis: 8000,
+      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA)],
+      not: 'Kurutma makinesiyle birlikte buzdolabı, çamaşır, bulaşık ya da derin dondurucu alımında 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir.',
+    },
+    {
+      ...kasim, id: 'kmp-ankastre-set', ad: 'Seçili ankastre set alımına 5.000 TL indirim', musteriAd: 'Ankastre set kampanyası', kampanya: 5000, hakedis: 3700,
       slotlar: [
-        yuva('Seçili fırın', ['Ankastre Fırın'], ['HB012FBH1T', 'HB012FBB1T', 'HB012FBW1T'], ['iQ300', 'iQ500'], ['HB011*']),
-        yuva('Ocak', ['Ocak'], [], [], ['EB6C5PK80O', 'EB6C5PB82O']),
-        yuva('Davlumbaz', ['Davlumbaz'], [], [], ['LC64PCC20T', 'LC64PCC50T', 'LC64PCC60T']),
+        yuva('Seçili fırın', ['Ankastre Fırın'], ['HB012FBH1T', 'HB012FBB1T', 'HB012FBW1T'], [], ['HB011*']),
+        yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK),
+        yuva('Davlumbaz', ['Davlumbaz'], [], [], GIRIS_DAVLUMBAZ),
       ],
-      not: 'Seçili ankastre fırınlarla (HB012FBH1T, HB012FBB1T, HB012FBW1T ve phase out iQ300 / iQ500 modeller) fırın + ocak + davlumbaz set alana 5.000 TL indirim. KDV dahil 3.700 TL hak ediş ödenir. Giriş setlerde (HB011*, EB6C5PK80O ve EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil.',
+      not: 'Seçili ankastre fırınlarla (HB012FBH1T, HB012FBB1T, HB012FBW1T ve phase out iQ300 / iQ500 modeller) fırın + ocak + davlumbaz set alana 5.000 TL indirim. KDV dahil 3.700 TL hak ediş ödenir. Giriş setlerde (HB011*, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil. Phase out fırın kodları "Yalnız bu kodlar"a eklenmeli.',
     },
     {
-      id: 'kmp-kurutma', ad: 'Kurutma makinesi + bir ürün daha', tur: 'indirim', kampanya: 10000, hakedis: 8000,
-      baslangic: '2026-11-01', bitis: '2026-11-30', aktif: true, kaynak: 'Şeref Bey (27 Kasım) · Setler sayfası',
-      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Bir ürün daha')],
-      not: 'Kurutma makinesinin yanında bir ürün daha alana 10.000 TL indirim. Hak ediş, Setler sayfasındaki Çamaşır + Kurutma set indirimi (8.000 TL) olarak yazıldı; kontrol edin.',
-    },
-    {
-      id: 'kmp-camasir-bulasik', ad: "Çamaşır + bulaşık makinesi (2'li)", tur: 'indirim', kampanya: 0, hakedis: 4000,
-      baslangic: '2026-11-01', bitis: '2026-11-30', aktif: true, kaynak: 'Setler sayfası',
-      slotlar: [yuva('Çamaşır makinesi', ['Çamaşır Makinesi']), yuva('Bulaşık makinesi', ['Bulaşık Makinesi'])],
-      not: "Setler sayfasındaki 2'li set indirimi 4.000 TL. 4'lü setteki 12.000 TL, bu kampanyayla kurutma kampanyasının toplamı (8.000 + 4.000).",
-    },
-    {
-      id: 'kmp-davlumbaz-hediye', ad: 'Set alana LC63KPJ60T davlumbaz hediye', tur: 'hediye', hediyeKod: 'LC63KPJ60T', kampanya: 0, hakedis: 0,
-      baslangic: '2026-11-01', bitis: '2026-11-30', aktif: false, kaynak: 'Kasım Bundle sayfası',
-      slotlar: [yuva('Fırın', ['Ankastre Fırın']), yuva('Ocak', ['Ocak'])],
-      not: 'Kasım Bundle sayfasında görünen satır; hangi fırın ve ocaklarla geçerli olduğu girilince açılacak.',
+      ...kasim, id: 'kmp-ankastre-davlumbaz', ad: 'Seçili fırınlarla ankastre set alana LC63KPJ60T davlumbaz hediye', musteriAd: 'Ankastre set kampanyası (davlumbaz hediye)', kampanya: 11200, hakedis: 8800,
+      slotlar: [
+        yuva('Seçili fırın', ['Ankastre Fırın'], ['HB557JEB6T', 'HB734G1B1', 'HB776G1B1', 'HB778G3B1', 'HR776G3B1', 'HS736G1B2', 'VB558C0S0', 'CM724G1B1', 'HJ852GYB0T', 'HJ852GYN0T', 'HJ852GYW0T', 'HU736AEN0T', 'HU736AEA0T', 'HU736AEV0T', 'HU736AEG0T', 'HR232GEB3', 'HU717ABN0T', 'HU717ABA0T', 'HU717ABV0T', 'CD714GXB1'], [], ['HB011*']),
+        yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK),
+        yuva('LC63KPJ60T davlumbaz', ['Davlumbaz'], ['LC63KPJ60T']),
+      ],
+      not: 'Seçili ankastre fırınlarla set (fırın + ocak + davlumbaz) alana 11.200 TL indirim uygulanır (LC63KPJ60T davlumbaz hediye). KDV dahil 8.800 TL hak ediş ödenir. Giriş setlerde (HB011*, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil.',
     },
   ];
 }
@@ -425,7 +438,7 @@ export function teklifPaketi(t, d) {
     m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama,
     l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0]),
     // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim ve hak ediş müşteriye gitmez.
-    k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.ad, x.hakedis, x.kodlar]),
+    k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, x.hakedis, x.kodlar]),
     hd: (t.kampanyalar || []).filter((x) => x.tur === 'hediye' && x.hediyeKod).map((x) => [x.ad, x.hediyeKod]),
   };
 }
@@ -486,7 +499,7 @@ function tohumla() {
     T('TK-0138', 'goztepe', gunOnce(1, 17, 45), 'Murat Kaya', '0532 000 00 22', [['KG86NAID2N', 1, 8], ['SN23II62KT', 1, 8]], 2, 'gonderildi',
       { cakisma: { var: true, durum: 'acik', ilgili: ['TK-0137'], gerekce: 'Müşteri Karşıyaka\'nın teklifini gösterdi, pazarlıkla indik.' } }),
     T('TK-0139', 'menderes', saatOnce(5), 'Selin Aydın', '0532 000 00 88', [['KG55NCWE0N', 1, 5], ['SN216W00DT', 1, 5], ['WG42A2X3TR', 1, 5], ['WQ42A201TR', 1, 5]], 7, 'onay-bekliyor'),
-    T('TK-0140', 'goztepe', saatOnce(2), 'Kemal Arslan', '0532 000 00 99', [['HU717ABA0T', 1, 5], ['EO6C6PP30O', 1, 5], ['LC64KPJ60T', 1, 5]], 0, 'taslak'),
+    T('TK-0140', 'goztepe', saatOnce(2), 'Kemal Arslan', '0532 000 00 99', [['HU717ABA0T', 1, 5], ['EO6C6PP30O', 1, 5], ['LC63KPJ60T', 1, 5]], 0, 'taslak'),
   ];
   // geçmişe "görüldü" / "onaylandı" adımları
   const ek = (id, olay, iso, kim) => teklifler.find((t) => t.id === id).gecmis.push({ t: iso, olay, kim: kim || 'Müşteri' });
@@ -505,7 +518,7 @@ function tohumla() {
     t.kampanyaTutar = kmp.toplam;
   });
   return {
-    surum: 2,
+    surum: SURUM,
     kampanyalar,
     oturum: null,
     sayac: 140,
