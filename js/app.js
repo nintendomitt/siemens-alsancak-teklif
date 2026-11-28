@@ -6,11 +6,11 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink, sayiOku,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
-} from './temel.js?v=9';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=9';
-import { MusteriTeklif } from './musteri.js?v=9';
-import { ListeYukle, sablonIndir } from './yukle.js?v=9';
-import { Raporlar } from './rapor.js?v=9';
+} from './temel.js?v=10';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=10';
+import { MusteriTeklif } from './musteri.js?v=10';
+import { ListeYukle, sablonIndir } from './yukle.js?v=10';
+import { Raporlar } from './rapor.js?v=10';
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
@@ -372,25 +372,35 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
 }
 
 // ---------- müşterinin önceki teklifleri ----------
+// çakışma uyarısında her önceki teklif için isim, soyisim ve telefonun ayrı ayrı eşleşip eşleşmediği
+function EslesmeCipleri({ e }) {
+  if (!e) return null;
+  const cip = (ok, ad) => html`<span class=${'es-cip' + (ok ? ' ok' : '')}><${Ikon} ad=${ok ? 'onay' : 'kapat'} boyut=${11} />${ad}${ok ? '' : ' farklı'}</span>`;
+  return html`<span class="es-cipler">${cip(e.isim, 'İsim')}${cip(e.soyisim, 'Soyisim')}${cip(e.tel, 'Telefon')}</span>`;
+}
 function OncekiUyari({ db, onceki, sube, tabanAl }) {
   const [acik, setAcik] = useState(null);
-  const { kesin, olasi } = onceki;
+  const { kesin, olasi, eslesme = {} } = onceki;
   if (!kesin.length && !olasi.length) return null;
   const adim = db.ayarlar.yuvarlama;
-  const liste = kesin.length ? kesin : olasi;
-  const baska = liste.filter((t) => t.sube !== sube);
+  const liste = [...kesin, ...olasi];
+  const baska = kesin.filter((t) => t.sube !== sube);
+  const tamMi = kesin.some((t) => eslesme[t.id] && eslesme[t.id].isim && eslesme[t.id].soyisim);
   const tip = kesin.length ? (baska.length ? '' : 'notr') : 'amber';
   const baslik = kesin.length
     ? (baska.length ? `Dikkat: bu müşteriye son ${db.ayarlar.cakismaGun} günde ${baska.length === 1 ? baska[0].sube + ' şubesi' : baska.length + ' teklif'} fiyat verdi` : 'Bu müşteriye daha önce siz teklif verdiniz')
-    : 'Aynı isimde bir müşteriye teklif var';
+    : 'Aynı isim ve soyisimle bir teklif var, telefon farklı';
+  const aciklama = kesin.length
+    ? (tamMi ? 'İsim, soyisim ve telefon eşleşti: aynı müşteri.' : 'Telefon eşleşti, isim farklı: aynı hane ya da aynı kişi olabilir.')
+    : 'Aynı kişi olabilir; müşteriye başka şubeden teklif alıp almadığını sorun.';
   return html`<div class=${'cakisma-kutu ' + tip}>
     <div class="ck-bas"><${Ikon} ad="uyari" boyut=${20} /><div><b>${baslik}</b>
-      <small>${kesin.length ? 'Telefon numarası eşleşti.' : 'Telefon farklı, isim aynı: aynı kişi olabilir.'} Müşteri iki şubeden farklı fiyat almasın diye önceki teklife göre hazırlayın.</small></div></div>
-    ${liste.slice(0, 3).map((t) => {
+      <small>${aciklama} Müşteri iki şubeden farklı fiyat almasın diye önceki teklife göre hazırlayın.</small></div></div>
+    ${liste.slice(0, 4).map((t) => {
       const ku = kullaniciBul(db, t.kullaniciId);
       return html`<div class="ck-teklif">
         <${Sube} ad=${t.sube} />
-        <div class="ck-orta"><b>${t.no} · ${ku ? ku.ad : ''}</b><small>${once(t.olusturma)} · ${t.kalemler.map((x) => x.kod).join(', ')} · ${iskontoOzeti(t)}</small></div>
+        <div class="ck-orta"><b>${t.no} · ${ku ? ku.ad : ''}</b><small>${once(t.olusturma)} · ${t.kalemler.map((x) => x.kod).join(', ')} · ${iskontoOzeti(t)}</small><${EslesmeCipleri} e=${eslesme[t.id]} /></div>
         <div class="ck-tutar"><b>${tl(tutar(t, adim))}</b><${Durum} t=${t} /></div>
         ${acik === t.id ? html`<div class="ck-detay">${t.kalemler.map((x) => html`<div><span>${x.adet} × ${x.kod}</span><b>${tl(efektifBirim(t, x, adim))} / adet</b></div>`)}</div>` : null}
         <div class="ck-btnlar">

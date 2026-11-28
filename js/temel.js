@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=9';
+import { DEMO_KATALOG } from './katalog.js?v=10';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -449,15 +449,40 @@ export function gercekDurum(t) {
 export const acikMi = (t) => ['gonderildi', 'goruldu', 'onay-bekliyor'].includes(gercekDurum(t));
 
 // ---------- çakışma ----------
+// "Ayşe Nur Demir" → { isimler: ['ayse', 'nur'], soyisim: 'demir' } (Türkçe harfler sadeleşir: ş→s, ı→i)
+export function adParcala(ad) {
+  const p = adNorm(ad).split(' ').filter(Boolean);
+  if (p.length < 2) return { isimler: p, soyisim: '' };
+  return { isimler: p.slice(0, -1), soyisim: p[p.length - 1] };
+}
+// girilen müşteri ile önceki teklifin müşterisini isim, soyisim ve telefonda ayrı ayrı karşılaştırır
+export function musteriEslesme(a, b) {
+  const ta = telNorm(a.tel);
+  const tb = b.telNorm || telNorm(b.tel);
+  const pa = adParcala(a.ad);
+  const pb = adParcala(b.ad);
+  const isim = pa.isimler.length > 0 && pb.isimler.length > 0
+    && (pa.isimler[0] === pb.isimler[0] || pa.isimler.some((x) => x.length >= 3 && pb.isimler.includes(x))); // "Ayşe" ile "Ayşe Nur" eşleşir
+  const soyisim = !!pa.soyisim && pa.soyisim === pb.soyisim;
+  const tel = ta.length === 10 && ta === tb;
+  return { isim, soyisim, tel };
+}
+// çakışma: telefon aynıysa kesin (aynı kişi ya da aynı hane); telefon farklı ama isim ve soyisim aynıysa olası (adaşı olabilir)
 export function oncekiTeklifler(d, musteri, haricId) {
-  const tn = telNorm(musteri.tel);
-  const an = adNorm(musteri.ad);
   const sinir = Date.now() - d.ayarlar.cakismaGun * 864e5;
   const aday = d.teklifler.filter((t) => t.id !== haricId && t.durum !== 'taslak' && new Date(t.olusturma).getTime() >= sinir);
   const sirala = (a) => a.sort((x, y) => new Date(y.olusturma) - new Date(x.olusturma));
-  const kesin = tn.length === 10 ? aday.filter((t) => t.musteri.telNorm === tn) : [];
-  const olasi = !kesin.length && an.length >= 5 ? aday.filter((t) => t.musteri.adNorm === an) : [];
-  return { kesin: sirala(kesin), olasi: sirala(olasi) };
+  const kesin = [];
+  const olasi = [];
+  const eslesme = {};
+  for (const t of aday) {
+    const e = musteriEslesme(musteri, t.musteri);
+    if (e.tel) kesin.push(t);
+    else if (e.isim && e.soyisim) olasi.push(t);
+    else continue;
+    eslesme[t.id] = e;
+  }
+  return { kesin: sirala(kesin), olasi: sirala(olasi), eslesme };
 }
 // teklifteki her kalem için başka şubenin aynı müşteriye verdiği son fiyat
 export function fiyatKarsilastir(d, teklif, onceki, sube) {

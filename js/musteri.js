@@ -1,7 +1,7 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=9';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=9';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=10';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=10';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 
