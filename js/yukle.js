@@ -1,8 +1,8 @@
 // Fiyat listesi yükleme: Excel / CSV / Google E-Tablo bağlantısı (dinamik liste)
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
-import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri } from './temel.js?v=4';
-import { DEMO_KATALOG } from './katalog.js?v=4';
-import { Ikon, Modal, toast } from './ui.js?v=4';
+import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri } from './temel.js?v=5';
+import { DEMO_KATALOG } from './katalog.js?v=5';
+import { Ikon, Modal, toast } from './ui.js?v=5';
 
 // ---------- okuma ----------
 let xlsxSoz = null;

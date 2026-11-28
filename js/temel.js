@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=4';
+import { DEMO_KATALOG } from './katalog.js?v=5';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -119,10 +119,11 @@ export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - ka
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
 // ---------- depolama ----------
-const SURUM = 3;
-const ANAHTAR = 'sa-teklif-demo-v3';
-const ESKI_ANAHTARLAR = ['sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
-const TOHUM_IDLER = ['TK-0131', 'TK-0132', 'TK-0133', 'TK-0134', 'TK-0135', 'TK-0136', 'TK-0137', 'TK-0138', 'TK-0139', 'TK-0140'];
+const SURUM = 4;
+const ANAHTAR = 'sa-teklif-demo-v4';
+const ESKI_ANAHTARLAR = ['sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
+const TOHUM_IDLER = Array.from({ length: 30 }, (_, i) => 'TK-0' + (111 + i));
+const TOHUM_KULLANICI = ['seref', 'goztepe', 'karsiyaka', 'menderes', 'sinan', 'ozgur'];
 let db = null;
 const dinleyiciler = new Set();
 const haber = () => dinleyiciler.forEach((f) => f());
@@ -143,8 +144,9 @@ export function dbYukle() {
     if (eski && Array.isArray(eski.teklifler)) {
       const kendi = eski.teklifler.filter((t) => !TOHUM_IDLER.includes(t.id));
       db.teklifler.push(...kendi.map((t) => ({ ...t, kampanyalar: t.kampanyalar || [], kampanyaTutar: t.kampanyaTutar || 0 })));
-      const varsayilanId = new Set(db.kampanyalar.map((k) => k.id).concat(['kmp-kurutma', 'kmp-camasir-bulasik', 'kmp-davlumbaz-hediye']));
+      const varsayilanId = new Set(db.kampanyalar.map((k) => k.id).concat(['kmp-kurutma', 'kmp-camasir-bulasik', 'kmp-davlumbaz-hediye', 'kmp-lda-2li', 'kmp-kurutma-lda', 'kmp-ankastre-set', 'kmp-ankastre-davlumbaz']));
       db.kampanyalar.push(...(eski.kampanyalar || []).filter((k) => !varsayilanId.has(k.id)));
+      db.kullanicilar.push(...(eski.kullanicilar || []).filter((u) => !TOHUM_KULLANICI.includes(u.id)));
       db.sayac = Math.max(db.sayac, eski.sayac || 0);
       if (eski.oturum) db.oturum = eski.oturum;
     }
@@ -322,7 +324,14 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     }
   }
   oneriler.sort((a, b) => b.tutar - a.tutar);
-  return { uygulanan, toplam: uygulanan.reduce((a, x) => a + x.hakedis, 0), oneriler };
+  // hediye çeki: modele göre çek; fiyattan düşülmez, müşteriye ayrıca verilir
+  const cekKmp = (kampanyalar || []).filter((k) => k.tur === 'cek' && kampanyaDurumu(k, iso) === 'aktif');
+  const cekler = [];
+  kalemler.forEach((x) => {
+    const k = cekKmp.find((c) => (c.cekler || {})[x.kod]);
+    if (k) cekler.push({ id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', kod: x.kod, adet: x.adet, birim: k.cekler[x.kod], tutar: k.cekler[x.kod] * x.adet });
+  });
+  return { uygulanan, toplam: uygulanan.reduce((a, x) => a + x.hakedis, 0), oneriler, cekler, cekToplam: cekler.reduce((a, x) => a + x.tutar, 0) };
 }
 const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: kategoriler || [], kodlar: kodlar || [], seriler: seriler || [], haric: haric || [] });
 // Kasım 2026: "2026 KASIM DİNAMİK FİYAT" dosyasının KASIM BUNDLE sayfası (hak edişler FİYAT TEKLİF ET sayfasındaki bundle seçimiyle aynı)
@@ -359,6 +368,16 @@ export function varsayilanKampanyalar() {
         yuva('LC63KPJ60T davlumbaz', ['Davlumbaz'], ['LC63KPJ60T']),
       ],
       not: 'Seçili ankastre fırınlarla set (fırın + ocak + davlumbaz) alana 11.200 TL indirim uygulanır (LC63KPJ60T davlumbaz hediye). KDV dahil 8.800 TL hak ediş ödenir. Giriş setlerde (HB011*, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil.',
+    },
+    {
+      ...kasim, id: 'kmp-kahve-cek', tur: 'cek', ad: 'Kahve makinesi alana market hediye çeki', musteriAd: 'Market hediye çeki', kaynak: 'Kasım %5 çalışma dosyası (HEDİYE ÇEKİ sütunu)', kampanya: 0, hakedis: 0, slotlar: [],
+      cekler: { TE651209RW: 1000, TE655203RW: 2000, TE657319RW: 2000, TP516RX3: 2000, TP517R03: 1000, TP713R19: 2000, TQ713R03: 2000, TQ905R03: 3000, TQ927EZ3: 3000 },
+      not: 'Kahve makinesi alana modele göre 1.000 – 3.000 TL market hediye çeki. Çek fiyattan düşülmez, müşteriye ayrıca verilir. Teklifte ve müşteri sayfasında "market hediye çeki" yazar.',
+    },
+    {
+      ...kasim, id: 'kmp-supurge-cek', tur: 'cek', ad: 'Süpürge alana market hediye çeki', musteriAd: 'Market hediye çeki', kaynak: 'Kasım %5 çalışma dosyası (HEDİYE ÇEKİ sütunu)', kampanya: 0, hakedis: 0, slotlar: [],
+      cekler: { VSM120B: 1000, VSM120XXL: 1000, VSM120HYG: 1000, VSX7XTRM: 1000, VS06B1110: 500, VSC3A210: 500, VSP3AAAA: 500, VSX21A300: 500, VSX21A320: 500, VSX41XTRM: 500 },
+      not: 'Süpürge alana modele göre 500 – 1.000 TL market hediye çeki. Çek fiyattan düşülmez, müşteriye ayrıca verilir.',
     },
   ];
 }
@@ -434,12 +453,13 @@ function b64Oku(s) {
 export function teklifPaketi(t, d) {
   const k = kullaniciBul(d, t.kullaniciId);
   return {
-    v: 1, id: t.id, d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', ht: (k && k.tel) || '',
+    v: 1, id: t.id, d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', hu: (k && k.unvan) || '', ht: (k && k.tel) || '',
     m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama,
     l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0]),
     // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim ve hak ediş müşteriye gitmez.
     k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, x.hakedis, x.kodlar]),
     hd: (t.kampanyalar || []).filter((x) => x.tur === 'hediye' && x.hediyeKod).map((x) => [x.ad, x.hediyeKod]),
+    c: (t.cekler || []).map((x) => [x.kod, x.tutar, x.musteriAd || 'Hediye çeki']),
   };
 }
 export function musteriLinki(t, d, onizleme) {
@@ -466,9 +486,11 @@ function tohumla() {
   const sonra = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + g); return t.toISOString(); };
   const kullanicilar = [
     { id: 'seref', ad: 'Şeref', unvan: 'Yönetici', sube: 'Alsancak', rol: 'yonetici', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: true, maxIskonto: 20 } },
-    { id: 'goztepe', ad: 'Göztepe Satış', unvan: 'Satış danışmanı', sube: 'Göztepe', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'karsiyaka', ad: 'Karşıyaka Satış', unvan: 'Satış danışmanı', sube: 'Karşıyaka', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'menderes', ad: 'Menderes Satış', unvan: 'Satış danışmanı', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'goztepe', ad: 'Göztepe Mağaza', unvan: 'Mağaza', sube: 'Göztepe', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'karsiyaka', ad: 'Karşıyaka Mağaza', unvan: 'Mağaza', sube: 'Karşıyaka', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'menderes', ad: 'Menderes Mağaza', unvan: 'Mağaza', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'sinan', ad: 'Sinan', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'ozgur', ad: 'Özgür', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
   ];
   const urunler = DEMO_KATALOG.map((u) => ({ ...u }));
   const bul = (kod) => urunler.find((u) => u.kod === kod);
@@ -487,7 +509,38 @@ function tohumla() {
     if (durum !== 'taslak' && durum !== 'onay-bekliyor') t.gecmis.push({ t: sonra(olusturma, 0), olay: 'WhatsApp ile gönderildi', kim: k.ad });
     return Object.assign(t, ekstra || {});
   };
+  // ay içinden geçmiş teklifler (raporlar için): [no, kullanıcı, kaç gün önce, saat, müşteri, tel, satırlar, ek iskonto, durum]
+  const gecmisTeklifler = [
+    ['TK-0111', 'sinan', 27, 10, 'Hüseyin Aksoy', '0532 000 01 01', [['KG86NAID2N', 1, 5], ['SN23II62KT', 1, 5]], 0, 'onaylandi'],
+    ['TK-0112', 'seref', 26, 11, 'Derya Yalçın', '0532 000 01 02', [['TE657319RW', 1, 5]], 0, 'onaylandi'],
+    ['TK-0113', 'goztepe', 26, 15, 'Okan Tekin', '0532 000 01 03', [['WG64K2Z0TR', 1, 5], ['WQ52K200TR', 1, 5]], 0, 'onaylandi'],
+    ['TK-0114', 'karsiyaka', 25, 12, 'Pınar Güneş', '0532 000 01 04', [['HU717ABA0T', 1, 5], ['EO6C6PP30O', 1, 5], ['LC63KPJ60T', 1, 5]], 0, 'onaylandi'],
+    ['TK-0115', 'ozgur', 24, 16, 'Emre Kılıç', '0532 000 01 05', [['VSM120B', 1, 5]], 0, 'onaylandi'],
+    ['TK-0116', 'menderes', 23, 11, 'Gizem Uçar', '0532 000 01 06', [['KG55NCIE0N', 1, 5]], 0, 'reddedildi'],
+    ['TK-0117', 'sinan', 22, 14, 'Serkan Polat', '0532 000 01 07', [['SET-ANK-S5', 1, 0], ['SN216I00DT', 1, 5]], 0, 'onaylandi'],
+    ['TK-0118', 'seref', 21, 10, 'Burcu Erdem', '0532 000 01 08', [['TQ905R03', 1, 5]], 0, 'onaylandi'],
+    ['TK-0119', 'goztepe', 20, 17, 'Cem Avcı', '0532 000 01 09', [['WG42A2X3TR', 1, 8], ['SN216W00DT', 1, 8]], 0, 'reddedildi'],
+    ['TK-0120', 'karsiyaka', 19, 13, 'Merve Kara', '0532 000 01 10', [['KG76NCXE0N', 1, 5]], 0, 'onaylandi'],
+    ['TK-0121', 'ozgur', 19, 15, 'Tolga Şen', '0532 000 01 11', [['WQ52G201TR', 1, 5], ['WG52A203TR', 1, 5]], 0, 'onaylandi'],
+    ['TK-0122', 'menderes', 18, 12, 'Esra Doğan', '0532 000 01 12', [['TE651209RW', 1, 5]], 0, 'gonderildi'],
+    ['TK-0123', 'sinan', 17, 11, 'Kaan Yurt', '0532 000 01 13', [['HB012FBB1T', 1, 5], ['EO6C2PP30O', 1, 5], ['LC64KPJ20T', 1, 5]], 0, 'onaylandi'],
+    ['TK-0124', 'seref', 16, 16, 'Aslı Ekinci', '0532 000 01 14', [['KG86PFIC0N', 1, 5], ['SN23II62KT', 1, 5], ['WG64K2Z0TR', 1, 5], ['WQ52K200TR', 1, 5]], 2, 'onaylandi'],
+    ['TK-0125', 'goztepe', 15, 10, 'Volkan Çetin', '0532 000 01 15', [['VSX7XTRM', 1, 5]], 0, 'onaylandi'],
+    ['TK-0126', 'karsiyaka', 15, 14, 'Sibel Aktaş', '0532 000 01 16', [['HU717ABV0T', 1, 8], ['EO6C2PP30O', 1, 8], ['LC63KPJ60T', 1, 8]], 0, 'reddedildi'],
+    ['TK-0127', 'ozgur', 14, 12, 'Barış Yıldırım', '0532 000 01 17', [['TP713R19', 1, 5]], 0, 'onaylandi'],
+    ['TK-0128', 'menderes', 14, 16, 'Nur Şimşek', '0532 000 01 18', [['KG55NCWE0N', 1, 5], ['SN216W00DT', 1, 5]], 0, 'onaylandi'],
+    ['TK-0129', 'sinan', 13, 11, 'Onur Özkan', '0532 000 01 19', [['TE655203RW', 1, 8]], 0, 'goruldu'],
+    ['TK-0130', 'seref', 13, 15, 'Ece Bulut', '0532 000 01 20', [['WG52A203TR', 1, 5]], 0, 'reddedildi'],
+  ].map(([no, kid, g, sa, ad, tel, satir, ek_, durum]) => {
+    const t = T(no, kid, gunOnce(g, sa, 10 + (g % 5) * 9), ad, tel, satir, ek_, durum);
+    const k = kullanicilar.find((x) => x.id === kid);
+    if (durum !== 'gonderildi') t.gecmis.push({ t: gunOnce(g - 1, 19, 30), olay: 'Müşteri linki açtı', kim: 'Müşteri' });
+    if (durum === 'onaylandi') t.gecmis.push({ t: gunOnce(g - 2, 11, 5), olay: 'Satış kapandı: müşteri onayladı', kim: k.ad });
+    if (durum === 'reddedildi') t.gecmis.push({ t: gunOnce(g - 3, 12, 40), olay: 'Müşteri almadı', kim: k.ad });
+    return t;
+  });
   const teklifler = [
+    ...gecmisTeklifler,
     T('TK-0131', 'seref', gunOnce(12, 11, 20), 'Burak Öztürk', '0532 000 00 66', [['WG64K2Z0TR', 1, 5], ['WQ52K200TR', 1, 5]], 0, 'gonderildi'),
     T('TK-0132', 'goztepe', gunOnce(8, 15, 5), 'Hakan Şahin', '0532 000 00 55', [['TQ905R03', 1, 8]], 0, 'reddedildi'),
     T('TK-0133', 'seref', gunOnce(6, 10, 40), 'Elif Arslan', '0532 000 00 33', [['TE657319RW', 1, 5]], 0, 'onaylandi'),
@@ -507,7 +560,7 @@ function tohumla() {
   ek('TK-0134', 'Müşteri linki açtı', gunOnce(4, 21, 30));
   ek('TK-0135', 'Müşteri linki açtı', gunOnce(4, 19, 12)); ek('TK-0135', 'Müşteri teklifi onayladı', gunOnce(3, 10, 4));
   ek('TK-0136', 'Müşteri linki açtı', gunOnce(1, 20, 14));
-  ek('TK-0132', 'Müşteri linki açtı', gunOnce(7, 9, 50)); ek('TK-0132', 'Reddedildi: fiyat yüksek bulundu', gunOnce(5, 12, 0), 'Göztepe Satış');
+  ek('TK-0132', 'Müşteri linki açtı', gunOnce(7, 9, 50)); ek('TK-0132', 'Reddedildi: fiyat yüksek bulundu', gunOnce(5, 12, 0), 'Göztepe Mağaza');
   ek('TK-0138', 'Çakışma uyarısı: Karşıyaka TK-0137 ile farklı fiyat', gunOnce(1, 17, 45), 'Sistem');
   ek('TK-0139', 'Yönetici onayına gönderildi (iskonto sınırı aşıldı)', saatOnce(5), 'Sistem');
   // Kasım kampanyaları teklif tarihine göre uygulanır (fiyat donar: teklif kendi kampanyasıyla saklanır)
@@ -516,6 +569,8 @@ function tohumla() {
     const kmp = kampanyaHesapla(t.kalemler, kampanyalar, t.olusturma);
     t.kampanyalar = kmp.uygulanan;
     t.kampanyaTutar = kmp.toplam;
+    t.cekler = kmp.cekler;
+    t.cekToplam = kmp.cekToplam;
   });
   return {
     surum: SURUM,

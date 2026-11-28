@@ -1,7 +1,7 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=4';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=4';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=5';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=5';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 
@@ -60,6 +60,14 @@ export function MusteriTeklif({ paket, onizleme }) {
   const kampanyalar = (p.k || []).map(([ad, tutar, kodlar]) => ({ ad, tutar, kodlar: kodlar || [] }));
   const hediyeler = (p.hd || []).map(([ad, kod]) => ({ ad, kod, u: urunBul(kod) }));
   const kmpKodlar = new Set(kampanyalar.flatMap((x) => x.kodlar));
+  // hediye çeki: fiyattan düşülmez, müşteriye ayrıca verilir
+  const cekler = (p.c || []).map(([kod, tutar, ad]) => ({ kod, tutar, ad: ad || 'Hediye çeki' }));
+  const cekKod = {};
+  cekler.forEach((x) => { cekKod[x.kod] = (cekKod[x.kod] || 0) + x.tutar; });
+  const cekToplam = cekler.reduce((a, x) => a + x.tutar, 0);
+  const cekAd = cekler.length ? cekler[0].ad : '';
+  // teklifi hazırlayan: ortak mağaza hesabında yalnız şube yazar
+  const kisi = p.h && p.hu !== 'Mağaza' ? p.h : '';
   const h = hesapla(kalemler, p.e, adim, kampanyalar.reduce((a, x) => a + x.tutar, 0));
   const kalan = kalanGun(p.g);
   const gecti = kalan < 0;
@@ -82,18 +90,20 @@ export function MusteriTeklif({ paket, onizleme }) {
         <small>Size özel teklif</small>
         <h1>${p.m}</h1>
         <p>Siemens Alsancak · ${p.s} şubesi · ${tarih(p.d)}</p>
+        ${kisi ? html`<p class="mt-kisi">Hazırlayan: <b>${kisi}</b>${p.hu ? ` (${p.hu})` : ''}</p>` : null}
         <div class="mt-hero-alt">
           <div><span class="mt-hero-etiket">Toplam, KDV dahil</span><b>${tl(h.genel)}</b>${h.indirim > 0 ? html`<s>${tl(h.liste)}</s>` : null}</div>
           <span class=${'mt-gecerli' + (gecti ? ' gecti' : kalan <= 2 ? ' az' : '')}><${Ikon} ad="saat" boyut=${14} />${gecti ? 'Teklifin süresi doldu' : kalan === 0 ? 'Bugün son gün' : `${tarih(p.g, { day: 'numeric', month: 'long' })} tarihine kadar geçerli`}</span>
         </div>
       </section>
       ${h.indirim > 0 ? html`<div class="mt-kazanc"><${Ikon} ad="etiket" /><span>Bu teklifle <b>${tl(h.indirim)}</b> kazanıyorsunuz</span><em>${yuzde(h.indirimOran)}</em></div>` : null}
+      ${cekToplam ? html`<div class="mt-cek-kutu"><${Ikon} ad="kutu" /><span>Ayrıca <b>${tl(cekToplam)}</b> ${cekAd.toLocaleLowerCase('tr-TR')} kazanıyorsunuz</span><em>Hediye</em></div>` : null}
       <section>
         <h2 class="mt-baslik">Ürünler <small>Koda dokunun, özellikler açılsın</small></h2>
         <div class="mt-urunler">${h.satirlar.map((s) => html`<article class="mt-urun" key=${s.kod}>
           <button class="mt-urun-gorsel" onClick=${() => setDetay(s)} aria-label=${s.kod + ' ayrıntı'}><${UrunGorsel} u=${s.u || s} boyut=${96} /></button>
           <div class="mt-urun-bilgi">
-            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.kod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}</div>
+            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.kod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
             <h3>${s.u ? s.u.ad : s.ad}</h3>
             ${s.u && s.u.kategori === 'Set' ? html`<p class="mt-set">${(s.u.parcalar || []).length} parçalı set${s.u.setAvantaj ? ` · set avantajı ${tl(s.u.setAvantaj)}` : ''}</p>` : null}
             <div class="mt-fiyat">${s.iskonto ? html`<s>${tl(s.perakende)}</s>` : null}<b>${tl(s.birim)}</b>${s.iskonto ? html`<em>${yuzdeYaz(s.iskonto)} indirim</em>` : null}</div>
@@ -107,6 +117,7 @@ export function MusteriTeklif({ paket, onizleme }) {
         ${kampanyalar.map((x) => html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad}</span><b>−${tl(x.tutar)}</b></div>`)}
         ${p.e ? html`<div class="oz-satir eksi"><span>Size özel ek indirim (${yuzdeSayi(p.e)})</span><b>−${tl(h.ekTutar)}</b></div>` : null}
         ${hediyeler.map((x) => html`<div class="oz-satir"><span>Hediye: ${x.u ? x.u.ad : x.kod}</span><b class="yesil">Hediye</b></div>`)}
+        ${cekToplam ? html`<div class="oz-satir oz-cek-satir"><span>${cekAd} (ayrıca verilir)</span><b>+${tl(cekToplam)}</b></div>` : null}
         <div class="oz-genel"><span>Ödenecek tutar</span><b>${tl(h.genel)}</b><small>${(d && d.ayarlar.kdvNotu) || 'Fiyatlara KDV dahildir.'}</small></div>
       </section>
       ${p.n ? html`<section class="mt-not"><${Ikon} ad="mesaj" boyut=${18} /><div><b>Mağazanın notu</b><p>${p.n}</p></div></section>` : null}
@@ -117,7 +128,7 @@ export function MusteriTeklif({ paket, onizleme }) {
       </section>
       <section class="mt-iletisim">
         <div class="mt-hazirlayan"><span class="avatar" style=${`width:44px;height:44px;font-size:15px;background:${SUBE_RENK[p.s] || '#148A88'}`}>${basHarf(p.h || p.s)}</span>
-          <div><small>Teklifi hazırlayan</small><b>${p.h || 'Satış ekibi'}</b><small>${p.s} şubesi</small></div></div>
+          <div><small>Teklifi hazırlayan</small><b>${p.h || 'Satış ekibi'}</b><small>${kisi && p.hu ? p.hu + ' · ' : ''}${p.s} şubesi</small></div></div>
         <div class="mt-iletisim-btn">
           <a class="btn btn-buyuk" href=${telLink}><${Ikon} ad="telefon" />Ara</a>
           ${p.ht ? html`<a class="btn btn-wa btn-buyuk" href=${waLink(p.ht, `Merhaba, ${p.id} numaralı teklif hakkında bilgi almak istiyorum.`)} target="_blank" rel="noopener"><${Ikon} ad="mesaj" />WhatsApp</a>` : null}
