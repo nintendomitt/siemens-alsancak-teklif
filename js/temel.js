@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=7';
+import { DEMO_KATALOG } from './katalog.js?v=8';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -140,9 +140,9 @@ export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - ka
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
 // ---------- depolama ----------
-const SURUM = 5;
-const ANAHTAR = 'sa-teklif-demo-v5';
-const ESKI_ANAHTARLAR = ['sa-teklif-demo-v4', 'sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
+const SURUM = 6;
+const ANAHTAR = 'sa-teklif-demo-v6';
+const ESKI_ANAHTARLAR = ['sa-teklif-demo-v5', 'sa-teklif-demo-v4', 'sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
 const TOHUM_IDLER = Array.from({ length: 30 }, (_, i) => 'TK-0' + (111 + i));
 const TOHUM_KULLANICI = ['seref', 'goztepe', 'karsiyaka', 'menderes', 'sinan', 'ozgur'];
 let db = null;
@@ -241,12 +241,15 @@ export function benzerUrunler(urunler, u, limit = 6) {
     .slice(0, limit)
     .map((x) => x[1]);
 }
+const KATEGORI_SIRA = ['Buzdolabı', 'Derin Dondurucu', 'Ankastre Soğutucu', 'Çamaşır Makinesi', 'Kurutmalı Çamaşır Makinesi', 'Kurutma Makinesi', 'Bulaşık Makinesi', 'Ankastre Bulaşık Makinesi',
+  'Ankastre Fırın', 'Ocak', 'Davlumbaz', 'Mikrodalga', 'Sıcak Tutma Çekmecesi', 'Kahve Makinesi', 'Süpürge', 'Klima', 'Sebil', 'Aksesuar', 'Set'];
+export const kategoriSira = (k) => { const i = KATEGORI_SIRA.indexOf(k); return i < 0 ? 98 : i; };
 export function kategoriler(urunler) {
-  const sira = ['Buzdolabı', 'Çamaşır Makinesi', 'Kurutma Makinesi', 'Bulaşık Makinesi', 'Ankastre Fırın', 'Ocak', 'Davlumbaz', 'Kahve Makinesi', 'Süpürge', 'Set'];
   const var_ = [...new Set(urunler.filter((u) => u.perakende && !u.pasif).map((u) => u.kategori))];
-  return var_.sort((a, b) => (sira.indexOf(a) + 99) % 99 - (sira.indexOf(b) + 99) % 99 || a.localeCompare(b, 'tr'));
+  return var_.sort((a, b) => kategoriSira(a) - kategoriSira(b) || a.localeCompare(b, 'tr'));
 }
-export const kategoriKisa = (k) => ({ 'Çamaşır Makinesi': 'Çamaşır', 'Kurutma Makinesi': 'Kurutma', 'Bulaşık Makinesi': 'Bulaşık', 'Kahve Makinesi': 'Kahve', 'Ankastre Fırın': 'Fırın' }[k] || k);
+export const kategoriKisa = (k) => ({ 'Çamaşır Makinesi': 'Çamaşır', 'Kurutma Makinesi': 'Kurutma', 'Bulaşık Makinesi': 'Bulaşık', 'Kahve Makinesi': 'Kahve', 'Ankastre Fırın': 'Fırın',
+  'Ankastre Soğutucu': 'Soğutucu', 'Ankastre Bulaşık Makinesi': 'A. Bulaşık', 'Kurutmalı Çamaşır Makinesi': 'Kurutmalı', 'Derin Dondurucu': 'Dondurucu', 'Sıcak Tutma Çekmecesi': 'Çekmece' }[k] || k);
 export function kategoriTahmin(kod) {
   const p = [['KG', 'Buzdolabı'], ['KD', 'Buzdolabı'], ['KI', 'Buzdolabı'], ['WG', 'Çamaşır Makinesi'], ['WM', 'Çamaşır Makinesi'], ['WQ', 'Kurutma Makinesi'], ['WT', 'Kurutma Makinesi'], ['SN', 'Bulaşık Makinesi'], ['SR', 'Bulaşık Makinesi'], ['VS', 'Süpürge'], ['BC', 'Süpürge'], ['TE', 'Kahve Makinesi'], ['TP', 'Kahve Makinesi'], ['TQ', 'Kahve Makinesi'], ['HB', 'Ankastre Fırın'], ['HI', 'Ankastre Fırın'], ['HU', 'Ankastre Fırın'], ['EO', 'Ocak'], ['EB', 'Ocak'], ['EC', 'Ocak'], ['EX', 'Ocak'], ['ET', 'Ocak'], ['LC', 'Davlumbaz'], ['LI', 'Davlumbaz'], ['GS', 'Derin Dondurucu'], ['GI', 'Derin Dondurucu'], ['SET', 'Set']];
   const k = String(kod || '').toUpperCase();
@@ -605,7 +608,7 @@ function tohumla() {
     ayarlar: { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN },
     katalog: {
       urunler,
-      surum: { ad: 'Kasım 2026 demo listesi', tarih: new Date(simdi).toISOString(), yukleyen: 'Saturday Online', adet: urunler.filter((u) => u.perakende && !u.pasif).length, kaynak: 'Fiyat teyit listesi + Kasım %5 çalışma (Excel)' },
+      surum: { ad: 'Kasım 2026 dinamik liste (demo)', tarih: new Date(simdi).toISOString(), yukleyen: 'Saturday Online', adet: urunler.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Kasım dinamik fiyat listesi · görseller Siemens TR' },
       gecmis: [],
       dinamik: { url: '', son: null },
     },

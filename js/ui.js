@@ -1,6 +1,6 @@
 // Ortak arayüz parçaları
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=7';
+import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=8';
 
 const IKON = {
   ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -58,13 +58,16 @@ const IKON = {
   'k-set': '<path d="m12 2.8 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>',
   'k-mikrodalga': '<rect x="2.5" y="5" width="19" height="14" rx="2"/><rect x="5" y="8" width="10" height="8" rx="1"/><path d="M18 8.5v1M18 12.5v3"/>',
   'k-klima': '<rect x="2.5" y="4" width="19" height="8.5" rx="2"/><path d="M5.5 9.5h13M8 15.5c0 1.5-1 2-1 3.5M12 15.5v4.5M16 15.5c0 1.5 1 2 1 3.5"/>',
+  'k-sebil': '<path d="M9.5 2.5h5v1.6l1.5 1.6V10h-8V5.7l1.5-1.6z"/><rect x="6" y="10" width="12" height="11.5" rx="1.6"/><path d="M10 13.5h4M12 13.5v2.5"/>',
+  'k-cekmece': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M9.5 8h5M9.5 16h5"/>',
+  'k-aksesuar': '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5l3 3 5.8-5.8a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.4-.4-2.6z"/>',
 };
 // ürün grubu adından kutucuk ikonu (dinamik listedeki gruplar da: "Ankastre cool", "Klima"...)
 export function kategoriIkon(kat) {
   const k = String(kat || '').toLocaleLowerCase('tr-TR');
   const es = [['dondurucu', 'k-dondurucu'], ['buzdolab', 'k-buzdolabi'], ['cool', 'k-buzdolabi'], ['soğutucu', 'k-buzdolabi'], ['çamaşır', 'k-camasir'], ['kurutma', 'k-kurutma'],
     ['bulaşık', 'k-bulasik'], ['mikrodalga', 'k-mikrodalga'], ['fırın', 'k-firin'], ['ocak', 'k-ocak'], ['davlumbaz', 'k-davlumbaz'], ['aspiratör', 'k-davlumbaz'],
-    ['kahve', 'k-kahve'], ['süpürge', 'k-supurge'], ['klima', 'k-klima'], ['set', 'k-set']];
+    ['kahve', 'k-kahve'], ['süpürge', 'k-supurge'], ['klima', 'k-klima'], ['sebil', 'k-sebil'], ['çekmece', 'k-cekmece'], ['aksesuar', 'k-aksesuar'], ['set', 'k-set']];
   const m = es.find(([a]) => k.includes(a));
   return m ? m[1] : 'kutu';
 }

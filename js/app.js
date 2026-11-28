@@ -5,12 +5,12 @@ import {
   hesapla, efektifBirim, toplamIskonto, dbYukle, degistir, sifirla, useDb, urunBul, urunAra, benzerUrunler,
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink, sayiOku,
-  kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani,
-} from './temel.js?v=7';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=7';
-import { MusteriTeklif } from './musteri.js?v=7';
-import { ListeYukle, sablonIndir } from './yukle.js?v=7';
-import { Raporlar } from './rapor.js?v=7';
+  kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira,
+} from './temel.js?v=8';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=8';
+import { MusteriTeklif } from './musteri.js?v=8';
+import { ListeYukle, sablonIndir } from './yukle.js?v=8';
+import { Raporlar } from './rapor.js?v=8';
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
@@ -866,7 +866,9 @@ function Urunler({ k, yukleAc }) {
   const urunler = db.katalog.urunler.filter((u) => u.perakende && !u.pasif);
   const katlar = kategoriler(urunler);
   const toptansiz = urunler.filter((u) => toptanAl(u).toptanTahmini);
-  const tumListe = q ? urunAra(urunler, q, kat === 'toptansiz' ? null : kat, 999) : urunler.filter((u) => !kat || kat === 'toptansiz' || u.kategori === kat);
+  // aramada en uygun önce; aramasız listede ürün grubu sırası (Buzdolabı, Dondurucu, …), grup içinde koda göre
+  const tumListe = q ? urunAra(urunler, q, kat === 'toptansiz' ? null : kat, 999)
+    : urunler.filter((u) => !kat || kat === 'toptansiz' || u.kategori === kat).sort((a, b) => kategoriSira(a.kategori) - kategoriSira(b.kategori) || a.kod.localeCompare(b.kod));
   const liste = kat === 'toptansiz' ? tumListe.filter((u) => toptanAl(u).toptanTahmini) : tumListe;
   const s = db.katalog.surum;
   const din = db.katalog.dinamik || {};
@@ -881,7 +883,7 @@ function Urunler({ k, yukleAc }) {
       ${din.url && yukleyebilir ? html`<button class="btn btn-ikincil" onClick=${() => setYukle('dinamik')}><${Ikon} ad="yenile" boyut=${16} />Tablodan güncelle</button>` : null}
       ${(db.katalog.gecmis || []).length ? html`<small class="soluk">${db.katalog.gecmis.length} önceki liste arşivde</small>` : null}
     </section>
-    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${/demo/i.test(s.ad) ? `Demo listesi: ${urunler.length} örnek ürün. Perakende fiyatlar Kasım listelerinizden, toptan fiyatlar örnek. Dinamik listenizi "Yeni liste yükle" ile yüklerseniz bütün ürünler ve sizin rakamlarınız gelir; liste yalnız bu cihazda kalır.` : 'Toptan ve perakende fiyatlar yüklenen listeden.'}</div>` : null}
+    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${/demo/i.test(s.ad) ? `Kasım dinamik listeniz: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Toptan fiyatlar örnek: gerçek toptanınız internete konmadı. Dinamik listenizi "Yeni liste yükle" ile yüklerseniz kendi toptanınız yalnız bu cihazda görünür.` : 'Toptan ve perakende fiyatlar yüklenen listeden.'}</div>` : null}
     ${toptanGor && toptansiz.length ? html`<div class="serit amber"><${Ikon} ad="uyari" /><div><b>${toptansiz.length} üründe toptan fiyatı yok</b><small>Dinamik listede "satışa kapalı" ya da "phase-out" yazan ürünler. Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve raporda "toptan yok" uyarısı çıkar. Oranı Yönetim'den değiştirebilirsiniz.</small>
       <div class="eylem"><button class="btn btn-mini" onClick=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')}>${kat === 'toptansiz' ? 'Bütün ürünleri göster' : 'Bu ürünleri göster'}</button></div></div></div>` : null}
     <section class="kart">
