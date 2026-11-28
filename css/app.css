@@ -859,3 +859,28 @@ small.toptan-yok { display: block; font-weight: 600; }
 .chip.chip-amber.aktif { background: var(--amber); border-color: var(--amber); color: #fff; }
 .marj.gri { color: var(--amber); font-weight: 600; }
 .rp-tahmini { display: flex; align-items: center; gap: 5px; margin-top: 4px; color: var(--amber); font-size: 12px; font-weight: 600; }
+
+/* 28 Kas: fiyat listesinde ürün grubu kutucukları */
+.kat-izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line-2); }
+.kat-kutu { aspect-ratio: 1 / 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 3px;
+  border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink-2); cursor: pointer; text-align: center; font: inherit; padding-inline: 3px;
+  transition: border-color .15s, background .15s, box-shadow .15s, transform .15s; }
+.kat-kutu .ikon { color: var(--teal-700); width: 26px; height: 26px; margin-bottom: 1px; }
+.kat-kutu b { font-size: 12px; letter-spacing: -.01em; font-weight: 650; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kat-kutu small { font-size: 11px; color: var(--faint); font-weight: 600; }
+.kat-kutu:hover { border-color: #BFCBCD; box-shadow: var(--sh); transform: translateY(-1px); }
+.kat-kutu:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.kat-kutu.aktif { border-color: var(--teal); background: var(--teal-50); box-shadow: inset 0 0 0 1px var(--teal); }
+.kat-kutu.aktif b { color: var(--teal-700); }
+.kat-kutu.aktif small { color: var(--teal-700); opacity: .8; }
+.kat-kutu.amber .ikon { color: var(--amber); }
+.kat-kutu.amber.aktif { border-color: var(--amber); background: var(--amber-50); box-shadow: inset 0 0 0 1px var(--amber); }
+.kat-kutu.amber.aktif b, .kat-kutu.amber.aktif small { color: var(--amber); }
+@media (prefers-reduced-motion: reduce) { .kat-kutu { transition: none; } .kat-kutu:hover { transform: none; } }
+@media (max-width: 640px) {
+  .kat-izgara { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 12px; }
+  .kat-kutu { gap: 3px; padding: 6px 2px; border-radius: 12px; }
+  .kat-kutu .ikon { width: 24px; height: 24px; margin-bottom: 1px; }
+  .kat-kutu b { font-size: 11.5px; }
+  .kat-kutu small { font-size: 10.5px; }
+}

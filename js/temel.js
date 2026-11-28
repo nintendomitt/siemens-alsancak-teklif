@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=6';
+import { DEMO_KATALOG } from './katalog.js?v=7';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };

@@ -1,10 +1,10 @@
 // Siemens Alsancak · Teklif Sistemi (demo) — Raporlar: kim ne kadar sattı
 import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import {
-  SUBELER, tl, sayi, yuzde, tarih, hesapla, useDb, gorunurTeklifler, tumunuGorur, yoneticiMi,
+  SUBELER, tl, sayi, yuzde, tarih, hesapla, useDb, gorunurTeklifler, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul,
-} from './temel.js?v=6';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=6';
+} from './temel.js?v=7';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=7';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -47,12 +47,13 @@ export function Raporlar({ k }) {
   const [hepsi, setHepsi] = useState(false);
   useEffect(() => { document.title = 'Raporlar · Siemens Alsancak'; }, []);
   const adim = db.ayarlar.yuvarlama;
-  const tumGorur = tumunuGorur(k);
-  const toptanGor = yoneticiMi(k) || !!k.yetki.toptanGor;
+  // ekip raporu (kim ne kadar sattı, şubeler) yalnız yöneticide; diğer kullanıcılar yalnız kendi rakamlarını görür
+  const tumGorur = yoneticiMi(k);
+  const toptanGor = tumGorur || !!k.yetki.toptanGor;
   const ar = donemAraligi(donem);
   const icinde = (iso) => { const x = new Date(iso).getTime(); return x >= ar.bas && x < ar.son; };
 
-  const teklifler = gorunurTeklifler(db, k).filter((t) => !sube || t.sube === sube);
+  const teklifler = (tumGorur ? gorunurTeklifler(db, k) : db.teklifler.filter((t) => t.kullaniciId === k.id)).filter((t) => !sube || t.sube === sube);
   const hesap = new Map(teklifler.map((t) => [t.id, hesapla(t.kalemler, t.ekIskonto, adim, t.kampanyaTutar || 0)]));
   // verilen teklif: dönemde oluşturulup müşteriye giden; satış: dönemde kapanan; açık: şu an müşteride bekleyen
   const verilen = teklifler.filter((t) => !['taslak', 'onay-bekliyor'].includes(t.durum) && icinde(t.olusturma));
@@ -78,7 +79,7 @@ export function Raporlar({ k }) {
   // kişiler: görünen bütün aktif kullanıcılar (satışı olmayan da sıfırla görünür) + kaldırılmış ama dönemde işi olanlar
   const kisiMap = topla((t) => t.kullaniciId);
   const kisiIdler = new Set(kisiMap.keys());
-  db.kullanicilar.filter((u) => !u.pasif && (tumGorur ? !sube || u.sube === sube : u.sube === k.sube)).forEach((u) => kisiIdler.add(u.id));
+  db.kullanicilar.filter((u) => !u.pasif && (tumGorur ? !sube || u.sube === sube : u.id === k.id)).forEach((u) => kisiIdler.add(u.id));
   const kisiler = [...kisiIdler].map((id) => ({ id, u: kullaniciBul(db, id) || { id, ad: 'Silinmiş kullanıcı', sube: '—', unvan: '' }, ...(kisiMap.get(id) || bos()) }))
     .sort((a, b) => b.tutar - a.tutar || b.teklif - a.teklif || a.u.ad.localeCompare(b.u.ad, 'tr'));
   const enCokKisi = Math.max(1, ...kisiler.map((x) => x.tutar));
@@ -144,13 +145,13 @@ export function Raporlar({ k }) {
     const url = URL.createObjectURL(new Blob([metin], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `satis-raporu-${donem}${sube ? '-' + sube.toLocaleLowerCase('tr-TR') : ''}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `satis-raporu-${tumGorur ? '' : k.id + '-'}${donem}${sube ? '-' + sube.toLocaleLowerCase('tr-TR') : ''}-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
     toast(`${satirlar.length} teklif Excel dosyasına aktarıldı`);
   };
 
-  const kapsam = tumGorur ? (sube ? `${sube} şubesi` : 'Dört şube') : `${k.sube} şubesi`;
+  const kapsam = tumGorur ? (sube ? `${sube} şubesi` : 'Dört şube') : `${k.ad} · kendi teklif ve satışlarınız`;
   const iskontoOran = G.liste ? (G.liste - G.gelir) / G.liste : 0;
   const kpiSay = toptanGor ? 6 : 4;
   const kmpToplam = kampanyalar.filter((x) => x.tur !== 'cek').reduce((a, x) => a + x.tutar, 0);
@@ -166,7 +167,7 @@ export function Raporlar({ k }) {
         <button class=${'chip' + (!sube ? ' aktif' : '')} aria-pressed=${!sube} onClick=${() => { setSube(''); setSecili(null); }}>Tüm şubeler</button>
         ${SUBELER.map((x) => html`<button class=${'chip' + (sube === x ? ' aktif' : '')} aria-pressed=${sube === x} onClick=${() => { setSube(x); setSecili(null); }}>${x}</button>`)}</div>` : null}
     </div>
-    ${!tumGorur ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>Şube görünümü</b><small>${k.sube} şubesinin satışlarını görüyorsunuz. Dört şubenin raporunu yönetici görür.</small></div></div>` : null}
+    ${!tumGorur ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>Kendi raporunuz</b><small>Yalnız sizin hazırladığınız tekliflerin rakamlarını görüyorsunuz. Kimin ne kadar sattığını ve şube karşılaştırmasını yönetici görür.</small></div></div>` : null}
 
     <div class=${'rp-kpi n' + kpiSay}>
       <div class="kart kpi"><small><${Ikon} ad="grafik" boyut=${15} />Satış tutarı</small><b>${tl(G.tutar)}</b><span>${G.satis} satış · ${G.urun} ürün</span></div>
@@ -177,7 +178,7 @@ export function Raporlar({ k }) {
       <div class="kart kpi"><small><${Ikon} ad="yuzde" boyut=${15} />Kâr (örnek toptan)</small><b>${tl(G.kar)}</b><span>${G.gelir ? `kâr oranı ${yuzde(G.kar / G.gelir)} · hak ediş dahil` : 'satış yok'}</span>${G.tahmini ? html`<span class="rp-tahmini"><${Ikon} ad="uyari" boyut=${13} />${G.tahmini} üründe toptan yok, tahmini</span>` : null}</div>` : null}
     </div>
 
-    <section class="kart" style="margin-bottom:18px">
+    ${tumGorur ? html`<section class="kart" style="margin-bottom:18px">
       <div class="kart-bas"><div><h3>Kim ne kadar sattı</h3><small>Satış tutarına göre · bir kişiye dokunun, satışları aşağıda listelensin</small></div></div>
       <div class="tablo-kap"><table class="tablo rp-tablo">
         <thead><tr><th>Kişi</th><th class="sag">Teklif</th><th class="sag">Satış</th><th class="sag gizle-mobil">Dönüşüm</th><th>Satış tutarı</th><th class="sag gizle-mobil">Ort. iskonto</th>${toptanGor ? html`<th class="sag gizle-mobil">Kâr</th>` : null}</tr></thead>
@@ -194,7 +195,7 @@ export function Raporlar({ k }) {
         <tfoot><tr><td><b>Toplam</b></td><td class="sag">${G.teklif}</td><td class="sag"><b>${G.satis}</b></td><td class="sag gizle-mobil">${G.teklif ? yuzde(G.donen / G.teklif) : '—'}</td>
           <td><div class="rp-bar"><div class="iz bos-iz"></div><b>${tl(G.tutar)}</b></div></td><td class="sag gizle-mobil">${G.liste ? yuzde(iskontoOran) : '—'}</td>${toptanGor ? html`<td class="sag gizle-mobil">${tl(G.kar)}</td>` : null}</tr></tfoot>
       </table></div>
-    </section>
+    </section>` : null}
 
     ${subeGoster ? html`<section class="kart" style="margin-bottom:18px">
       <div class="kart-bas"><div><h3>Şubeler</h3><small>Satış tutarına göre · bir şubeye dokunun, rapor o şubeye odaklansın</small></div></div>
@@ -231,14 +232,14 @@ export function Raporlar({ k }) {
     </div>
 
     <section class="kart" style="margin-bottom:18px">
-      <div class="kart-bas"><div><h3>${seciliU ? `${seciliU.ad} · satışlar` : 'Satışlar'}</h3><small>${satisListe.length} satış · ${tl(satisListe.reduce((a, t) => a + hesap.get(t.id).genel, 0))}</small></div>
+      <div class="kart-bas"><div><h3>${seciliU ? `${seciliU.ad} · satışlar` : tumGorur ? 'Satışlar' : 'Satışlarınız'}</h3><small>${satisListe.length} satış · ${tl(satisListe.reduce((a, t) => a + hesap.get(t.id).genel, 0))}</small></div>
         ${seciliU ? html`<button class="btn btn-mini" onClick=${() => setSecili(null)}><${Ikon} ad="kapat" boyut=${13} />Herkesi göster</button>` : null}</div>
       ${satisListe.length ? html`<div class="tablo-kap"><table class="tablo">
-        <thead><tr><th>Satış</th><th>Müşteri</th>${seciliU ? null : html`<th class="gizle-mobil">Hazırlayan</th>`}<th class="sag">Tutar</th></tr></thead>
+        <thead><tr><th>Satış</th><th>Müşteri</th>${seciliU || !tumGorur ? null : html`<th class="gizle-mobil">Hazırlayan</th>`}<th class="sag">Tutar</th></tr></thead>
         <tbody>${gorunen.map((t) => { const u = kullaniciBul(db, t.kullaniciId); const h = hesap.get(t.id); return html`<tr key=${t.id} class="tik" onClick=${() => git('#/teklif/' + t.id)}>
           <td><span class="t-no">${t.no}</span><small>${tarih(satisTarihi(t), { day: 'numeric', month: 'long' })}</small></td>
           <td class="t-musteri"><b>${t.musteri.ad}</b><small>${t.kalemler.slice(0, 3).map((x) => x.kod).join(', ')}${t.kalemler.length > 3 ? ` +${t.kalemler.length - 3}` : ''}</small></td>
-          ${seciliU ? null : html`<td class="gizle-mobil">${u ? u.ad : '—'}<small>${u ? kisiAlt(u) : ''}</small></td>`}
+          ${seciliU || !tumGorur ? null : html`<td class="gizle-mobil">${u ? u.ad : '—'}<small>${u ? kisiAlt(u) : ''}</small></td>`}
           <td class="sag"><b>${tl(h.genel)}</b>${h.kampanya || t.cekToplam ? html`<small>${h.kampanya ? `kampanya −${sayi(h.kampanya)}` : ''}${h.kampanya && t.cekToplam ? ' · ' : ''}${t.cekToplam ? `+${sayi(t.cekToplam)} çek` : ''}</small>` : null}</td></tr>`; })}</tbody>
       </table></div>
       ${gorunen.length < satisListe.length ? html`<div class="rp-daha"><button class="btn btn-mini" onClick=${() => setHepsi(true)}>${satisListe.length - gorunen.length} satış daha</button></div>` : null}`

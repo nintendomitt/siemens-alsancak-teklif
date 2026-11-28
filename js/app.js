@@ -6,11 +6,11 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink, sayiOku,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani,
-} from './temel.js?v=6';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama } from './ui.js?v=6';
-import { MusteriTeklif } from './musteri.js?v=6';
-import { ListeYukle, sablonIndir } from './yukle.js?v=6';
-import { Raporlar } from './rapor.js?v=6';
+} from './temel.js?v=7';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=7';
+import { MusteriTeklif } from './musteri.js?v=7';
+import { ListeYukle, sablonIndir } from './yukle.js?v=7';
+import { Raporlar } from './rapor.js?v=7';
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
@@ -144,9 +144,12 @@ function Ozet({ k }) {
   const db = useDb();
   const adim = db.ayarlar.yuvarlama;
   const yon = tumunuGorur(k);
+  const yonetici = yoneticiMi(k);
   const tum = gorunurTeklifler(db, k);
   const otuz = Date.now() - 30 * 864e5;
-  const son = tum.filter((t) => t.durum !== 'taslak' && new Date(t.olusturma).getTime() >= otuz);
+  // satış rakamları: yönetici ekibin tamamını, diğer kullanıcılar yalnız kendi tekliflerini görür
+  const kendi = yonetici ? tum : tum.filter((t) => t.kullaniciId === k.id);
+  const son = kendi.filter((t) => t.durum !== 'taslak' && new Date(t.olusturma).getTime() >= otuz);
   const toplam = son.reduce((a, t) => a + tutar(t, adim), 0);
   const onay = son.filter((t) => t.durum === 'onaylandi');
   const acik = son.filter((t) => ['gonderildi', 'goruldu'].includes(gercekDurum(t)));
@@ -182,11 +185,11 @@ function Ozet({ k }) {
         <button class="ikon-btn" onClick=${() => degistir((d) => { d.demoTuru = false; })} aria-label="Turu kapat"><${Ikon} ad="kapat" /></button></div>
       <div class="tur-adimlar">${adimlar.map((a, i) => html`<button class="tur-adim" onClick=${a.f}><i>${i + 1}</i><span><b>${a.b}${a.yeni ? html`<em class="yeni-rozet">yeni</em>` : null}</b><small>${a.s}</small></span></button>`)}</div>
     </section>` : null}
-    ${!yon ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>Şube görünümü</b><small>Yalnız ${k.sube} şubesinin tekliflerini görüyorsunuz. Başka şubenin verdiği teklif, aynı müşteriye teklif hazırlarken uyarı olarak karşınıza çıkar.</small></div></div>` : null}
+    ${!yonetici ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>${yon ? 'Kendi rakamlarınız' : 'Şube görünümü'}</b><small>${yon ? '' : `Teklif listelerinde ${k.sube} şubesinin tekliflerini görüyorsunuz. `}Aşağıdaki satış rakamları yalnız sizin tekliflerinizden; ekibin raporunu yönetici görür.${yon ? '' : ' Başka şubenin verdiği teklif, aynı müşteriye teklif hazırlarken uyarı olarak çıkar.'}</small></div></div>` : null}
     <div class="kpi-izgara">
-      <div class="kart kpi"><small><${Ikon} ad="liste" boyut=${15} />Son 30 gün teklif</small><b>${son.length}</b><span>${acik.length} teklif müşteride açık</span></div>
-      <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />Teklif tutarı</small><b>${tl(toplam)}</b><span>son 30 gün, KDV dahil</span></div>
-      <div class="kart kpi"><small><${Ikon} ad="onay" boyut=${15} />Onaylanan</small><b>${onay.length}</b><span>${tl(onay.reduce((a, t) => a + tutar(t, adim), 0))} · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></div>
+      <div class="kart kpi"><small><${Ikon} ad="liste" boyut=${15} />${yonetici ? 'Son 30 gün teklif' : 'Son 30 gün teklifleriniz'}</small><b>${son.length}</b><span>${acik.length} teklif müşteride açık</span></div>
+      <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />${yonetici ? 'Teklif tutarı' : 'Teklif tutarınız'}</small><b>${tl(toplam)}</b><span>son 30 gün, KDV dahil</span></div>
+      <div class="kart kpi"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan' : 'Onaylanan teklifleriniz'}</small><b>${onay.length}</b><span>${tl(onay.reduce((a, t) => a + tutar(t, adim), 0))} · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></div>
       <div class=${'kart kpi' + (cakisma.length ? ' uyari' : '')}><small><${Ikon} ad="uyari" boyut=${15} />Açık çakışma</small><b>${cakisma.length}</b><span>aynı müşteriye farklı fiyat</span></div>
     </div>
     <div class="ozet-izgara">
@@ -219,7 +222,7 @@ function Ozet({ k }) {
           })}
           ${!cakisma.length && !onayBek.length ? html`<div class="bos-kucuk">Bekleyen onay ya da çakışma yok.</div>` : null}
         </section>
-        ${yon ? html`<section class="kart">
+        ${yonetici ? html`<section class="kart">
           <div class="kart-bas"><h3>Şubeler</h3><small>son 30 gün</small></div>
           <div class="kart-govde" style="padding-top:8px;padding-bottom:10px">${subeVeri.map((x) => html`<div class="sube-bar">
             <${Sube} ad=${x.sb} /><div class="iz"><i style=${`width:${Math.max(3, (x.tutar / enCok) * 100)}%;background:${SUBE_RENK[x.sb]}`}></i></div>
@@ -845,6 +848,11 @@ function UrunDetay({ u, toptanGor, kapat }) {
     </div>
   <//>`;
 }
+// fiyat listesi: ürün grubu kutucuğu (ikon + ad + ürün sayısı)
+function KatKutu({ ikon, ad, sayi, aktif, tikla, ton }) {
+  return html`<button type="button" class=${'kat-kutu' + (aktif ? ' aktif' : '') + (ton ? ' ' + ton : '')} aria-pressed=${aktif} onClick=${tikla} title=${ad}>
+    <${Ikon} ad=${ikon} boyut=${28} kalinlik=${1.6} /><b>${ad}</b><small>${sayi} ürün</small></button>`;
+}
 function Urunler({ k, yukleAc }) {
   const db = useDb();
   const [q, setQ] = useState('');
@@ -879,9 +887,13 @@ function Urunler({ k, yukleAc }) {
     <section class="kart">
       <div class="filtre-bar">
         <div class="arama-mini"><${Ikon} ad="ara" boyut=${16} /><input class="girdi" value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Kod ya da ürün adı" /></div>
-        <div class="cip-sira"><button class=${'chip' + (!kat ? ' aktif' : '')} onClick=${() => setKat(null)}>Tümü <em>${urunler.length}</em></button>
-          ${katlar.map((c) => html`<button class=${'chip' + (kat === c ? ' aktif' : '')} onClick=${() => setKat(kat === c ? null : c)}>${kategoriKisa(c)}</button>`)}
-          ${toptanGor && toptansiz.length ? html`<button class=${'chip chip-amber' + (kat === 'toptansiz' ? ' aktif' : '')} onClick=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')}>Toptanı yok <em>${toptansiz.length}</em></button>` : null}</div>
+        ${kat ? html`<button class="btn btn-mini" onClick=${() => setKat(null)}><${Ikon} ad="kapat" boyut=${13} />${kat === 'toptansiz' ? 'Toptanı yok' : kategoriKisa(kat)} · süzgeci kaldır</button>` : null}
+        <small class="soluk" style="margin-left:auto">${liste.length} ürün</small>
+      </div>
+      <div class="kat-izgara" role="group" aria-label="Ürün grupları">
+        <${KatKutu} ikon="k-tumu" ad="Tümü" sayi=${urunler.length} aktif=${!kat} tikla=${() => setKat(null)} />
+        ${katlar.map((c) => html`<${KatKutu} key=${c} ikon=${kategoriIkon(c)} ad=${kategoriKisa(c)} sayi=${urunler.filter((u) => u.kategori === c).length} aktif=${kat === c} tikla=${() => setKat(kat === c ? null : c)} />`)}
+        ${toptanGor && toptansiz.length ? html`<${KatKutu} ikon="uyari" ad="Toptanı yok" sayi=${toptansiz.length} ton="amber" aktif=${kat === 'toptansiz'} tikla=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')} />` : null}
       </div>
       <div class="tablo-kap"><table class="tablo"><thead><tr><th>Ürün</th><th class="gizle-mobil">Kategori</th>${toptanGor ? html`<th class="sag">Toptan</th>` : null}<th class="sag">Perakende</th>${toptanGor ? html`<th class="sag gizle-mobil">Marj</th>` : null}</tr></thead>
         <tbody>${liste.map((u) => { const tp = toptanAl(u); const marj = tp.toptan ? (u.perakende - tp.toptan) / u.perakende : null; return html`<tr class="tik" onClick=${() => setDetay(u)}>
@@ -1140,6 +1152,7 @@ function App() {
   else if (s === 'kampanyalar') sayfa = html`<${Kampanyalar} k=${k} key=${'kmp-' + k.id} />`;
   else if (s === 'raporlar') sayfa = html`<${Raporlar} k=${k} key=${'rp-' + k.id} />`;
   else if (s === 'yonetim' && yoneticiMi(k)) sayfa = html`<${Yonetim} k=${k} />`;
+  else if (s === 'yonetim') sayfa = html`<${Bos} ikon="kilit" baslik="Yönetim yalnız yöneticiye açık" metin="Kullanıcılar, yetkiler ve teklif kuralları yönetici hesabından değişir." />`;
   else sayfa = html`<${Bos} baslik="Sayfa bulunamadı" metin="Soldaki menüden devam edin." />`;
   if (s === 'ozet') document.title = 'Özet · Siemens Alsancak Teklif Sistemi';
   return html`<${Kabuk} k=${k} aktif=${aktif}>${sayfa}<//>`;

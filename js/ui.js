@@ -1,6 +1,6 @@
 // Ortak arayüz parçaları
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=6';
+import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=7';
 
 const IKON = {
   ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -43,9 +43,33 @@ const IKON = {
   etiket: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   yuzde: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
   takvim: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  // ürün grupları (fiyat listesi kutucukları)
+  'k-tumu': '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>',
+  'k-buzdolabi': '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 10h12M9 5.3v2.2M9 12.8v3.2"/>',
+  'k-dondurucu': '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M12 8.5v7M9 10.2l6 3.6M15 10.2l-6 3.6"/>',
+  'k-camasir': '<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16M7 4.8h.01M10 4.8h.01"/><circle cx="12" cy="14.2" r="4.4"/><path d="M9.6 14.6c.9-.7 1.8-.7 2.6 0s1.7.7 2.2 0"/>',
+  'k-kurutma': '<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16M7 4.8h.01M17 4.8h.01"/><circle cx="12" cy="14.2" r="4.4"/><path d="M10.6 12.4c.6.5.6 1.3 0 1.8s-.6 1.3 0 1.8M13.4 12.4c.6.5.6 1.3 0 1.8s-.6 1.3 0 1.8"/>',
+  'k-bulasik': '<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M4 7h16M7 4.8h.01M9.5 9.8h5M8 13v5.5M10.7 13v5.5M13.3 13v5.5M16 13v5.5"/>',
+  'k-firin': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M6.5 5.5h.01M9.5 5.5h.01M17.5 5.5h-3"/><rect x="6.5" y="11" width="11" height="6.8" rx="1"/>',
+  'k-ocak': '<rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="2.6"/><circle cx="15.5" cy="8.5" r="2"/><circle cx="8.5" cy="15.5" r="2"/><circle cx="15.5" cy="15.5" r="2.6"/>',
+  'k-davlumbaz': '<path d="M10 2.5h4V9h-4zM10 9 4 15.5h16L14 9"/><rect x="3.5" y="15.5" width="17" height="2.6" rx=".8"/><path d="M8 21.2h.01M12 21.2h.01M16 21.2h.01"/>',
+  'k-kahve': '<path d="M4 9.5h12v4.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3.2c-.6.8-.6 1.7 0 2.6M12 3.2c-.6.8-.6 1.7 0 2.6M3 21.5h14"/>',
+  'k-supurge': '<path d="M17.5 2.8 10.6 17.5M15.4 3h4.2"/><circle cx="14.2" cy="9.8" r="2.3"/><rect x="4" y="17.5" width="12" height="3.6" rx="1.8"/>',
+  'k-set': '<path d="m12 2.8 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>',
+  'k-mikrodalga': '<rect x="2.5" y="5" width="19" height="14" rx="2"/><rect x="5" y="8" width="10" height="8" rx="1"/><path d="M18 8.5v1M18 12.5v3"/>',
+  'k-klima': '<rect x="2.5" y="4" width="19" height="8.5" rx="2"/><path d="M5.5 9.5h13M8 15.5c0 1.5-1 2-1 3.5M12 15.5v4.5M16 15.5c0 1.5 1 2 1 3.5"/>',
 };
-export function Ikon({ ad, boyut = 18, sinif = '' }) {
-  return html`<svg class=${'ikon ' + sinif} width=${boyut} height=${boyut} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: IKON[ad] || '' }}></svg>`;
+// ürün grubu adından kutucuk ikonu (dinamik listedeki gruplar da: "Ankastre cool", "Klima"...)
+export function kategoriIkon(kat) {
+  const k = String(kat || '').toLocaleLowerCase('tr-TR');
+  const es = [['dondurucu', 'k-dondurucu'], ['buzdolab', 'k-buzdolabi'], ['cool', 'k-buzdolabi'], ['soğutucu', 'k-buzdolabi'], ['çamaşır', 'k-camasir'], ['kurutma', 'k-kurutma'],
+    ['bulaşık', 'k-bulasik'], ['mikrodalga', 'k-mikrodalga'], ['fırın', 'k-firin'], ['ocak', 'k-ocak'], ['davlumbaz', 'k-davlumbaz'], ['aspiratör', 'k-davlumbaz'],
+    ['kahve', 'k-kahve'], ['süpürge', 'k-supurge'], ['klima', 'k-klima'], ['set', 'k-set']];
+  const m = es.find(([a]) => k.includes(a));
+  return m ? m[1] : 'kutu';
+}
+export function Ikon({ ad, boyut = 18, sinif = '', kalinlik = 2 }) {
+  return html`<svg class=${'ikon ' + sinif} width=${boyut} height=${boyut} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=${kalinlik} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: IKON[ad] || '' }}></svg>`;
 }
 
 // ---------- bildirim ----------
