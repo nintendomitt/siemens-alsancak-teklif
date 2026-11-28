@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=8';
+import { DEMO_KATALOG } from './katalog.js?v=9';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -140,9 +140,9 @@ export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - ka
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
 // ---------- depolama ----------
-const SURUM = 6;
-const ANAHTAR = 'sa-teklif-demo-v6';
-const ESKI_ANAHTARLAR = ['sa-teklif-demo-v5', 'sa-teklif-demo-v4', 'sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
+const SURUM = 7;
+const ANAHTAR = 'sa-teklif-demo-v7';
+const ESKI_ANAHTARLAR = ['sa-teklif-demo-v6', 'sa-teklif-demo-v5', 'sa-teklif-demo-v4', 'sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
 const TOHUM_IDLER = Array.from({ length: 30 }, (_, i) => 'TK-0' + (111 + i));
 const TOHUM_KULLANICI = ['seref', 'goztepe', 'karsiyaka', 'menderes', 'sinan', 'ozgur'];
 let db = null;
@@ -155,6 +155,17 @@ export function dbYukle() {
     if (s) {
       const d = JSON.parse(s);
       if (d && d.surum === SURUM) { db = d; return db; }
+    }
+    // v6 → v7: bütün veri aynen kalır; şube kullanıcıları diğer şubelerin tekliflerini (müşteri adı gizli) görür
+    const s6 = localStorage.getItem('sa-teklif-demo-v6');
+    const d6 = s6 ? JSON.parse(s6) : null;
+    if (d6 && d6.surum === 6 && Array.isArray(d6.kullanicilar)) {
+      d6.kullanicilar.forEach((u) => { if (u.rol !== 'yonetici' && u.yetki) u.yetki.tumunuGor = true; });
+      d6.surum = SURUM;
+      db = d6;
+      kaydet();
+      localStorage.removeItem('sa-teklif-demo-v6');
+      return db;
     }
   } catch (e) { /* bozuk veri → yeniden tohumla */ }
   db = tohumla();
@@ -417,6 +428,9 @@ export function gorunurTeklifler(d, k) {
   return tumunuGorur(k) ? d.teklifler : d.teklifler.filter((t) => t.sube === k.sube);
 }
 export const kullaniciBul = (d, id) => d.kullanicilar.find((k) => k.id === id);
+// Şubeler birbirinin tekliflerini (ürün, fiyat, durum) görebilir; müşterinin adı ve telefonu (cari / şirket adı)
+// yalnız teklifi veren şubede ve yöneticide görünür (Şeref, 28 Kas).
+export const musteriGizli = (t, k) => !!t && !!k && !yoneticiMi(k) && t.sube !== k.sube;
 
 // ---------- durum ----------
 export const DURUMLAR = {
@@ -513,11 +527,11 @@ function tohumla() {
   const sonra = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + g); return t.toISOString(); };
   const kullanicilar = [
     { id: 'seref', ad: 'Şeref', unvan: 'Yönetici', sube: 'Alsancak', rol: 'yonetici', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: true, maxIskonto: 20 } },
-    { id: 'goztepe', ad: 'Göztepe Mağaza', unvan: 'Mağaza', sube: 'Göztepe', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'karsiyaka', ad: 'Karşıyaka Mağaza', unvan: 'Mağaza', sube: 'Karşıyaka', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'menderes', ad: 'Menderes Mağaza', unvan: 'Mağaza', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'sinan', ad: 'Sinan', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'ozgur', ad: 'Özgür', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: false, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'goztepe', ad: 'Göztepe Mağaza', unvan: 'Mağaza', sube: 'Göztepe', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'karsiyaka', ad: 'Karşıyaka Mağaza', unvan: 'Mağaza', sube: 'Karşıyaka', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'menderes', ad: 'Menderes Mağaza', unvan: 'Mağaza', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'sinan', ad: 'Sinan', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
+    { id: 'ozgur', ad: 'Özgür', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
   ];
   const urunler = DEMO_KATALOG.map((u) => ({ ...u }));
   const bul = (kod) => urunler.find((u) => u.kod === kod);

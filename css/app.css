@@ -888,3 +888,7 @@ small.toptan-yok { display: block; font-weight: 600; }
   .kat-kutu b { font-size: 11.5px; }
   .kat-kutu small { font-size: 10.5px; }
 }
+
+/* 28 Kas: başka şubenin müşterisi gizli */
+.gizli-musteri { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-weight: 650; }
+.gizli-musteri .ikon { color: var(--faint); }
