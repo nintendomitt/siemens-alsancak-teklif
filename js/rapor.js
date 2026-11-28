@@ -3,8 +3,8 @@ import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import {
   SUBELER, tl, sayi, yuzde, tarih, hesapla, useDb, gorunurTeklifler, tumunuGorur, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul,
-} from './temel.js?v=5';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=5';
+} from './temel.js?v=6';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=6';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -30,7 +30,7 @@ export function satisTarihi(t) {
   const g = [...(t.gecmis || [])].reverse().find((x) => /Satış kapandı|Müşteri teklifi onayladı/.test(x.olay));
   return g ? g.t : t.olusturma;
 }
-const bos = () => ({ teklif: 0, donen: 0, satis: 0, tutar: 0, liste: 0, gelir: 0, kar: 0, hakedis: 0, cek: 0, urun: 0, acik: 0, acikTutar: 0 });
+const bos = () => ({ teklif: 0, donen: 0, satis: 0, tutar: 0, liste: 0, gelir: 0, kar: 0, hakedis: 0, cek: 0, urun: 0, acik: 0, acikTutar: 0, tahmini: 0 });
 const kisiAlt = (u) => `${u.unvan && u.unvan !== 'Mağaza' ? u.unvan + ' · ' : ''}${u.sube} şubesi`;
 
 function Bar({ deger, enCok, baslik }) {
@@ -68,6 +68,7 @@ export function Raporlar({ k }) {
       const r = al(anahtar(t));
       r.satis++; r.tutar += h.genel; r.liste += h.liste; r.gelir += h.genel + h.kampanya; r.kar += h.kar;
       r.hakedis += h.kampanya; r.cek += t.cekToplam || 0; r.urun += t.kalemler.reduce((a, x) => a + x.adet, 0);
+      r.tahmini += t.kalemler.filter((x) => x.toptanTahmini).length;
     }
     for (const t of acik) { const r = al(anahtar(t)); r.acik++; r.acikTutar += hesap.get(t.id).genel; }
     return m;
@@ -127,7 +128,7 @@ export function Raporlar({ k }) {
   const csvIndir = () => {
     const kayitlar = [...new Set([...verilen, ...satislar])].sort((a, b) => new Date(a.olusturma) - new Date(b.olusturma));
     const bas = ['Teklif no', 'Teklif tarihi', 'Şube', 'Hazırlayan', 'Unvan', 'Müşteri', 'Durum', 'Satış tarihi', 'Ürünler', 'Liste toplamı', 'Verilen iskonto', 'Kampanya hak edişi', 'Teklif tutarı', 'Hediye çeki'];
-    if (toptanGor) bas.push('Toptan (örnek)', 'Kâr (örnek)');
+    if (toptanGor) bas.push('Toptan (örnek)', 'Kâr (örnek)', 'Toptanı olmayan ürünler (tahmini)');
     const gun = (iso) => new Date(iso).toLocaleDateString('tr-TR');
     const hucre = (v) => { const s = String(v == null ? '' : v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const satirlar = kayitlar.map((t) => {
@@ -136,7 +137,7 @@ export function Raporlar({ k }) {
       const r = [t.no, gun(t.olusturma), t.sube, u.ad || '', u.unvan || '', t.musteri.ad, DURUMLAR[gercekDurum(t)].ad, t.durum === 'onaylandi' ? gun(satisTarihi(t)) : '',
         t.kalemler.map((x) => (x.adet > 1 ? x.adet + ' × ' : '') + x.kod).join(', '),
         Math.round(h.liste), Math.round(h.liste - h.genel - h.kampanya), Math.round(h.kampanya), Math.round(h.genel), Math.round(t.cekToplam || 0)];
-      if (toptanGor) r.push(Math.round(h.toptan), Math.round(h.kar));
+      if (toptanGor) r.push(Math.round(h.toptan), Math.round(h.kar), t.kalemler.filter((x) => x.toptanTahmini).map((x) => x.kod).join(', '));
       return r.map(hucre).join(';');
     });
     const metin = '﻿' + [bas.join(';'), ...satirlar].join('\r\n');
@@ -173,7 +174,7 @@ export function Raporlar({ k }) {
       <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />Ortalama satış</small><b>${G.satis ? tl(G.tutar / G.satis) : '—'}</b><span>verilen iskonto ort. ${yuzde(iskontoOran)}</span></div>
       <div class="kart kpi"><small><${Ikon} ad="saat" boyut=${15} />Bekleyen teklifler</small><b>${tl(G.acikTutar)}</b><span>${G.acik} teklif şu an müşteride</span></div>
       ${toptanGor ? html`<div class="kart kpi"><small><${Ikon} ad="kutu" boyut=${15} />Siemens hak edişi</small><b>${tl(G.hakedis)}</b><span>${kampanyaliSatis} kampanyalı satış${G.cek ? ` · ${tl(G.cek)} çek verildi` : ''}</span></div>
-      <div class="kart kpi"><small><${Ikon} ad="yuzde" boyut=${15} />Kâr (örnek toptan)</small><b>${tl(G.kar)}</b><span>${G.gelir ? `kâr oranı ${yuzde(G.kar / G.gelir)} · hak ediş dahil` : 'satış yok'}</span></div>` : null}
+      <div class="kart kpi"><small><${Ikon} ad="yuzde" boyut=${15} />Kâr (örnek toptan)</small><b>${tl(G.kar)}</b><span>${G.gelir ? `kâr oranı ${yuzde(G.kar / G.gelir)} · hak ediş dahil` : 'satış yok'}</span>${G.tahmini ? html`<span class="rp-tahmini"><${Ikon} ad="uyari" boyut=${13} />${G.tahmini} üründe toptan yok, tahmini</span>` : null}</div>` : null}
     </div>
 
     <section class="kart" style="margin-bottom:18px">
@@ -188,7 +189,7 @@ export function Raporlar({ k }) {
           <td class="sag gizle-mobil">${x.teklif ? yuzde(x.donen / x.teklif) : '—'}</td>
           <td><${Bar} deger=${x.tutar} enCok=${enCokKisi} baslik=${`${x.u.ad}: ${tl(x.tutar)}${G.tutar ? ` · satışların ${yuzde(x.tutar / G.tutar)}` : ''}`} /></td>
           <td class="sag gizle-mobil">${x.liste ? yuzde((x.liste - x.gelir) / x.liste) : '—'}</td>
-          ${toptanGor ? html`<td class="sag gizle-mobil">${x.satis ? tl(x.kar) : '—'}</td>` : null}
+          ${toptanGor ? html`<td class="sag gizle-mobil" title=${x.tahmini ? `${x.tahmini} üründe toptan yok; kâr tahmini` : ''}>${x.satis ? (x.tahmini ? '~' : '') + tl(x.kar) : '—'}</td>` : null}
         </tr>`)}</tbody>
         <tfoot><tr><td><b>Toplam</b></td><td class="sag">${G.teklif}</td><td class="sag"><b>${G.satis}</b></td><td class="sag gizle-mobil">${G.teklif ? yuzde(G.donen / G.teklif) : '—'}</td>
           <td><div class="rp-bar"><div class="iz bos-iz"></div><b>${tl(G.tutar)}</b></div></td><td class="sag gizle-mobil">${G.liste ? yuzde(iskontoOran) : '—'}</td>${toptanGor ? html`<td class="sag gizle-mobil">${tl(G.kar)}</td>` : null}</tr></tfoot>
@@ -245,6 +246,6 @@ export function Raporlar({ k }) {
     </section>
 
     <div class="serit gri"><${Ikon} ad="bilgi" /><div><b>Rakamlar nasıl hesaplanıyor</b>
-      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Tutarlar KDV dahil teklif tutarıdır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır.${toptanGor ? ' Kâr demoda örnek toptan fiyatlarla hesaplanır; gerçek listede kendi toptanınızla çıkar.' : ''}</small></div></div>
+      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Tutarlar KDV dahil teklif tutarıdır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır.${toptanGor ? ' Kâr demoda örnek toptan fiyatlarla hesaplanır; gerçek listede kendi toptanınızla çıkar. Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).' : ''}</small></div></div>
   </div>`;
 }

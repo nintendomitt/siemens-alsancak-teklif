@@ -1,8 +1,8 @@
 // Fiyat listesi yükleme: Excel / CSV / Google E-Tablo bağlantısı (dinamik liste)
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
-import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri } from './temel.js?v=5';
-import { DEMO_KATALOG } from './katalog.js?v=5';
-import { Ikon, Modal, toast } from './ui.js?v=5';
+import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri, toptanNedenYaz, toptanOrani } from './temel.js?v=6';
+import { DEMO_KATALOG } from './katalog.js?v=6';
+import { Ikon, Modal, toast } from './ui.js?v=6';
 
 // ---------- okuma ----------
 let xlsxSoz = null;
@@ -92,9 +92,12 @@ function coz(satirlar, bas, es) {
     const kod = String(r[es.kod] ?? '').trim().toUpperCase().replace(/\s+/g, '');
     const per = es.perakende >= 0 ? sayiOku(r[es.perakende]) : NaN;
     if (!KOD_RE.test(kod) || !(per > 0)) { atlanan++; continue; }
-    const top = es.toptan >= 0 ? sayiOku(r[es.toptan]) : NaN;
+    const ham = es.toptan >= 0 ? String(r[es.toptan] ?? '').trim() : '';
+    const top = es.toptan >= 0 ? sayiOku(ham) : NaN;
     m.set(kod, {
       kod, perakende: Math.round(per), toptan: top > 0 ? Math.round(top) : null,
+      // toptan sütunu seçiliyse ve rakam yoksa: neden (dosyadaki yazı ya da BOŞ); sütun seçili değilse bilinmiyor (undefined)
+      toptanYok: es.toptan >= 0 && !(top > 0) ? (ham || 'BOŞ') : undefined,
       ad: es.ad >= 0 ? String(r[es.ad] || '').trim() : '', kategori: es.kategori >= 0 ? String(r[es.kategori] || '').trim() : '',
     });
   }
@@ -114,16 +117,25 @@ function karsilastir(mevcut, yeniler) {
   s.disarida = mevcut.filter((u) => u.perakende && !u.pasif && !k.has(u.kod));
   return s;
 }
+// dosyadan gelen toptan bilgisini ürüne işle: rakam varsa o, "yok" ise boşalt ve nedeni yaz, bilinmiyorsa dokunma
+function toptanIsle(u, y) {
+  if (y.toptan) { u.toptan = y.toptan; delete u.toptanYok; } else if (y.toptanYok !== undefined) { u.toptan = null; u.toptanYok = y.toptanYok; }
+  return u;
+}
 function zenginlestir(y) {
   const bilinen = DEMO_KATALOG.find((u) => u.kod === y.kod);
-  if (bilinen) return { ...bilinen, perakende: y.perakende, toptan: y.toptan || bilinen.toptan, pasif: false };
+  if (bilinen) return toptanIsle({ ...bilinen, perakende: y.perakende, pasif: false }, y);
   // kategori önce koddan (kampanya kurallarıyla aynı adlar), bulunamazsa dosyadaki grup
   const tahmin = kategoriTahmin(y.kod);
-  return { kod: y.kod, ad: y.ad || y.kod, kategori: tahmin !== 'Diğer' ? tahmin : (y.kategori || 'Diğer'), grup: y.kategori || '', seri: '', gorsel: null, ozellik: [], oneCikan: [], perakende: y.perakende, toptan: y.toptan };
+  // dosyada ürün adı yoksa (dinamik listede yok) ad yerine ürün grubu yazılır: "Buzdolabı", "Klima"
+  const grup = String(y.kategori || '').trim().replace(/^A\.\s*/i, 'Ankastre ');
+  const grupAdi = grup ? grup.charAt(0).toLocaleUpperCase('tr-TR') + grup.slice(1).toLocaleLowerCase('tr-TR') : '';
+  const kategori = tahmin !== 'Diğer' ? tahmin : (grupAdi || 'Diğer');
+  return toptanIsle({ kod: y.kod, ad: y.ad || (kategori !== 'Diğer' ? kategori : y.kod), kategori, grup, seri: '', gorsel: null, ozellik: [], oneCikan: [], perakende: y.perakende, toptan: null }, y);
 }
 export function sablonIndir(urunler) {
   const satir = [['Ürün Kodu', 'Ürün Adı', 'Kategori', 'Toptan Fiyat', 'Perakende Fiyat']]
-    .concat(urunler.filter((u) => u.perakende && !u.pasif).map((u) => [u.kod, u.ad, u.kategori, u.toptan || '', u.perakende]));
+    .concat(urunler.filter((u) => u.perakende && !u.pasif).map((u) => [u.kod, u.ad, u.kategori, u.toptan || u.toptanYok || '', u.perakende]));
   const kac = (h) => (/[;"\n]/.test(String(h)) ? '"' + String(h).replace(/"/g, '""') + '"' : String(h));
   const csv = '﻿' + satir.map((r) => r.map(kac).join(';')).join('\r\n');
   const a = document.createElement('a');
@@ -192,6 +204,10 @@ export function ListeYukle({ k, kapat, dinamik }) {
   const sonuc = sf && es.kod >= 0 && es.perakende >= 0 ? coz(sf.satirlar, bas, es) : { urunler: [], atlanan: 0 };
   const fark = adim === 3 ? karsilastir(db.katalog.urunler, sonuc.urunler) : null;
   const ornek = (i) => { if (!sf || i < 0) return ''; const r = sf.satirlar.slice(bas + 1).find((x) => String(x[i] ?? '').trim()); return r ? String(r[i]).slice(0, 18) : ''; };
+  // toptanı olmayan satırlar, nedene göre (ör. 55 Satışa kapalı, 30 Phase-out)
+  const toptansiz = sonuc.urunler.filter((u) => u.toptanYok !== undefined);
+  const nedenler = Object.entries(toptansiz.reduce((a, u) => { const n = toptanNedenYaz(u.toptanYok); a[n] = (a[n] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
+  const toptansizOzet = toptansiz.length ? html`<div class="uyari-satir amber" style="margin-top:12px"><${Ikon} ad="uyari" boyut=${15} /><span><b>${toptansiz.length} üründe toptan fiyatı yok</b> (${nedenler.map(([n, c]) => `${c} ${n.toLocaleLowerCase('tr-TR')}`).join(', ')}). Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve fiyat listesinde "toptan yok" uyarısı çıkar.</span></div>` : null;
 
   const yayinla = () => {
     const yeniler = sonuc.urunler;
@@ -203,11 +219,11 @@ export function ListeYukle({ k, kapat, dinamik }) {
         urunler = eski.urunler.map((u) => ({ ...u }));
         const idx = new Map(urunler.map((u, i) => [u.kod, i]));
         for (const y of yeniler) {
-          if (idx.has(y.kod)) { const u = urunler[idx.get(y.kod)]; u.perakende = y.perakende; if (y.toptan) u.toptan = y.toptan; u.pasif = false; } else urunler.push(zenginlestir(y));
+          if (idx.has(y.kod)) { const u = urunler[idx.get(y.kod)]; u.perakende = y.perakende; toptanIsle(u, y); u.pasif = false; } else urunler.push(zenginlestir(y));
         }
       } else {
         const harita = new Map(eski.urunler.map((u) => [u.kod, u]));
-        urunler = yeniler.map((y) => { const e = harita.get(y.kod); return e ? { ...e, perakende: y.perakende, toptan: y.toptan || e.toptan, pasif: false } : zenginlestir(y); });
+        urunler = yeniler.map((y) => { const e = harita.get(y.kod); return e ? toptanIsle({ ...e, perakende: y.perakende, pasif: false }, y) : zenginlestir(y); });
         const yk = new Set(yeniler.map((y) => y.kod));
         for (const u of eski.urunler) if (!yk.has(u.kod)) urunler.push({ ...u, pasif: true });
       }
@@ -256,7 +272,8 @@ export function ListeYukle({ k, kapat, dinamik }) {
       ${es.kod < 0 || es.perakende < 0 ? html`<div class="uyari-satir amber"><${Ikon} ad="bilgi" boyut=${15} /><span>Ürün kodu ve perakende fiyat sütunlarını seçin.</span></div>` : html`<div class="onizleme-tablo"><table class="tablo kompakt">
         <thead><tr><th>Kod</th><th>Ürün</th><th class="sag">Toptan</th><th class="sag">Perakende</th><th>Katalogda</th></tr></thead>
         <tbody>${sonuc.urunler.slice(0, 8).map((u) => { const var_ = db.katalog.urunler.some((x) => x.kod === u.kod); return html`<tr><td><b class="kod">${u.kod}</b></td><td>${u.ad || html`<span class="soluk">—</span>`}</td>
-          <td class="sag">${u.toptan ? tl(u.toptan) : '—'}</td><td class="sag"><b>${tl(u.perakende)}</b></td><td>${var_ ? html`<span class="rozet rozet-teal">var</span>` : html`<span class="rozet rozet-gri">yeni</span>`}</td></tr>`; })}</tbody></table></div>`}
+          <td class="sag">${u.toptan ? tl(u.toptan) : u.toptanYok !== undefined ? html`<span class="toptan-yok">~${tl(Math.round(u.perakende * toptanOrani()))}<small>${toptanNedenYaz(u.toptanYok)}</small></span>` : '—'}</td><td class="sag"><b>${tl(u.perakende)}</b></td><td>${var_ ? html`<span class="rozet rozet-teal">var</span>` : html`<span class="rozet rozet-gri">yeni</span>`}</td></tr>`; })}</tbody></table></div>`}
+      ${es.kod >= 0 && es.perakende >= 0 ? toptansizOzet : null}
     </div>` : null}
     ${adim === 3 && fark ? html`<div>
       <div class="fark-ozet">
@@ -265,7 +282,9 @@ export function ListeYukle({ k, kapat, dinamik }) {
         <span class="f-yeni"><${Ikon} ad="arti" boyut=${14} />${fark.yeni.length} yeni ürün</span>
         <span class="f-ayni">${fark.ayni.length} aynı</span>
         ${fark.disarida.length ? html`<span class="f-cik">${fark.disarida.length} ürün bu dosyada yok</span>` : null}
+        ${toptansiz.length ? html`<span class="f-cik" style="background:var(--amber-50);color:var(--amber)">${toptansiz.length} üründe toptan yok</span>` : null}
       </div>
+      ${toptansizOzet}
       ${fark.zam.length + fark.indirim.length + fark.yeni.length ? html`<div class="onizleme-tablo"><table class="tablo kompakt">
         <thead><tr><th>Kod</th><th>Durum</th><th class="sag">Eski perakende</th><th class="sag">Yeni perakende</th><th class="sag">Değişim</th></tr></thead>
         <tbody>${[...fark.zam, ...fark.indirim, ...fark.yeni].slice(0, 60).map(({ y, e }) => html`<tr><td><b class="kod">${y.kod}</b><small>${y.ad || (e && e.ad) || ''}</small></td>

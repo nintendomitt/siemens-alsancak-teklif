@@ -1,6 +1,6 @@
 // Teklif sistemi demo — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=5';
+import { DEMO_KATALOG } from './katalog.js?v=6';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -65,6 +65,26 @@ export const sayiOku = (s) => {
   return parseFloat(t.replace(/[^\d.\-]/g, ''));
 };
 
+// ---------- toptan ----------
+// Dinamik listede toptanı olmayan ürün (SATIŞA KAPALI, PHASE-OUT ya da boş): toptan = perakende × oran
+// (varsayılan 0,85, Yönetim'den değişir); teklifte, fiyat listesinde ve raporda "toptan yok" uyarısı çıkar.
+export const TOPTAN_ORAN = 0.85;
+export const toptanOrani = () => (db && db.ayarlar && db.ayarlar.toptanOran > 0 ? db.ayarlar.toptanOran : TOPTAN_ORAN);
+export function toptanNedenYaz(n) {
+  const t = String(n || '').trim();
+  const b = t.toLocaleUpperCase('tr-TR');
+  if (!t || b === 'BOŞ' || /^[\d.,\s-]*$/.test(t)) return 'Toptan fiyatı boş';
+  if (b.includes('KAPALI')) return 'Satışa kapalı';
+  if (b.includes('PHASE')) return 'Phase-out';
+  return t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1).toLocaleLowerCase('tr-TR');
+}
+// ürünün teklife girecek toptanı: { toptan, toptanTahmini, toptanNeden? }
+export function toptanAl(u, oran) {
+  if (u && u.toptan > 0 && !u.toptanYok) return { toptan: u.toptan, toptanTahmini: false };
+  const o = oran > 0 ? oran : toptanOrani();
+  return { toptan: Math.round(((u && u.perakende) || 0) * o), toptanTahmini: true, toptanNeden: toptanNedenYaz(u && u.toptanYok) };
+}
+
 // ---------- hesap ----------
 export function yuvarla(x, adim) {
   adim = adim || 1;
@@ -78,13 +98,14 @@ export function birimNet(kalem, adim) {
 // kampanya: BSH'nin bayiye ödediği hak ediş (TL) satır iskontolarından sonra düşülür, ek iskonto en son uygulanır.
 // Hak ediş bayiye geri döndüğü için kâra eklenir.
 export function hesapla(kalemler, ekIskonto, adim, kampanya = 0) {
-  let liste = 0, ara = 0, toptan = 0;
+  let liste = 0, ara = 0, toptan = 0, tahmini = 0;
   const satirlar = kalemler.map((k) => {
     const birim = birimNet(k, adim);
     const toplam = birim * k.adet;
     liste += k.perakende * k.adet;
     ara += toplam;
     toptan += (k.toptan || 0) * k.adet;
+    if (k.toptanTahmini) tahmini++;
     return { ...k, birim, toplam };
   });
   kampanya = Math.min(kampanya || 0, ara);
@@ -92,7 +113,7 @@ export function hesapla(kalemler, ekIskonto, adim, kampanya = 0) {
   const genel = ekIskonto ? yuvarla(kampanyali * (1 - ekIskonto / 100), adim) : kampanyali;
   const gelir = genel + kampanya;
   return {
-    satirlar, liste, ara, kampanya, kampanyali, genel, toptan,
+    satirlar, liste, ara, kampanya, kampanyali, genel, toptan, tahmini,
     satirIndirim: liste - ara,
     ekTutar: kampanyali - genel,
     indirim: liste - genel,
@@ -119,9 +140,9 @@ export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - ka
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
 // ---------- depolama ----------
-const SURUM = 4;
-const ANAHTAR = 'sa-teklif-demo-v4';
-const ESKI_ANAHTARLAR = ['sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
+const SURUM = 5;
+const ANAHTAR = 'sa-teklif-demo-v5';
+const ESKI_ANAHTARLAR = ['sa-teklif-demo-v4', 'sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
 const TOHUM_IDLER = Array.from({ length: 30 }, (_, i) => 'TK-0' + (111 + i));
 const TOHUM_KULLANICI = ['seref', 'goztepe', 'karsiyaka', 'menderes', 'sinan', 'ozgur'];
 let db = null;
@@ -149,6 +170,9 @@ export function dbYukle() {
       db.kullanicilar.push(...(eski.kullanicilar || []).filter((u) => !TOHUM_KULLANICI.includes(u.id)));
       db.sayac = Math.max(db.sayac, eski.sayac || 0);
       if (eski.oturum) db.oturum = eski.oturum;
+      if (eski.ayarlar) db.ayarlar = { ...db.ayarlar, ...eski.ayarlar };
+      // kullanıcının yüklediği fiyat listesi korunur (demo listesi yeni sürümüyle gelir)
+      if (eski.katalog && eski.katalog.surum && !/demo/i.test(eski.katalog.surum.ad || '') && Array.isArray(eski.katalog.urunler)) db.katalog = eski.katalog;
     }
     ESKI_ANAHTARLAR.forEach((a) => localStorage.removeItem(a));
   } catch (e) { /* eski veri okunamadı */ }
@@ -501,7 +525,7 @@ function tohumla() {
       musteri: { ad, tel, telNorm: telNorm(tel), adNorm: adNorm(ad) },
       kalemler: satir.map(([kod, adet, iskonto]) => {
         const u = bul(kod);
-        return { kod, ad: u.ad, kategori: u.kategori, adet, perakende: u.perakende, toptan: u.toptan, iskonto };
+        return { kod, ad: u.ad, kategori: u.kategori, adet, perakende: u.perakende, ...toptanAl(u, TOPTAN_ORAN), iskonto };
       }),
       ekIskonto: ek, durum, gecerlilik: sonra(olusturma, 7), notMusteri: '',
       gecmis: [{ t: olusturma, olay: durum === 'taslak' ? 'Taslak kaydedildi' : 'Teklif oluşturuldu', kim: k.ad }],
@@ -578,7 +602,7 @@ function tohumla() {
     oturum: null,
     sayac: 140,
     kullanicilar,
-    ayarlar: { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '' },
+    ayarlar: { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN },
     katalog: {
       urunler,
       surum: { ad: 'Kasım 2026 demo listesi', tarih: new Date(simdi).toISOString(), yukleyen: 'Saturday Online', adet: urunler.filter((u) => u.perakende && !u.pasif).length, kaynak: 'Fiyat teyit listesi + Kasım %5 çalışma (Excel)' },

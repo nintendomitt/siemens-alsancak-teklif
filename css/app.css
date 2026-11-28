@@ -846,3 +846,16 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
 .oz-cek > svg { flex: none; margin-top: 2px; }
 .form-sol { grid-template-columns: minmax(0, 1fr); }
 .form-sol > * { min-width: 0; }
+
+/* 28 Kas: toptanı olmayan ürün (satışa kapalı / phase-out) */
+.toptan-yok { color: var(--amber) !important; font-weight: 600; }
+.toptan-yok small { display: block; font-size: 11px; font-weight: 600; color: var(--amber); opacity: .85; white-space: nowrap; }
+small.toptan-yok { display: block; font-weight: 600; }
+.sp-toptan { display: block; color: var(--faint); }
+.kalem-fiyatlar .toptan.tahmini, .kalem-fiyatlar .toptan.tahmini b { color: var(--amber); }
+.oz-tahmini { display: flex; align-items: flex-start; gap: 7px; margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: var(--amber-50); border: 1px solid var(--amber-100); color: #6B3D04; font-size: 12.5px; line-height: 1.4; }
+.oz-tahmini > svg { flex: none; margin-top: 1px; }
+.chip.chip-amber { border-color: var(--amber-100); background: var(--amber-50); color: var(--amber); }
+.chip.chip-amber.aktif { background: var(--amber); border-color: var(--amber); color: #fff; }
+.marj.gri { color: var(--amber); font-weight: 600; }
+.rp-tahmini { display: flex; align-items: center; gap: 5px; margin-top: 4px; color: var(--amber); font-size: 12px; font-weight: 600; }
