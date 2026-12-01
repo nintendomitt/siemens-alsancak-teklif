@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=12';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=12';
+import { DEMO_KATALOG } from './katalog.js?v=13';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=13';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -168,7 +168,7 @@ function bosDb() {
     katalog: {
       urunler: DEMO_KATALOG.map((u) => ({ ...u })),
       toptanOrnek: true, // gerçek bayi toptanı yayına konmaz; listedeki toptanlar örnek
-      surum: { ad: 'Kasım 2026 dinamik liste', tarih: '2026-11-28T12:00:00.000Z', yukleyen: 'Saturday Online', adet: DEMO_KATALOG.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Kasım dinamik fiyat listesi · görseller Siemens TR' },
+      surum: { ad: 'Aralık 2026 dinamik liste', tarih: '2026-12-01T12:00:00.000Z', yukleyen: 'Saturday Online', adet: DEMO_KATALOG.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Aralık dinamik fiyat listesi · görseller Siemens TR' },
       gecmis: [], dinamik: { url: '', son: null },
     },
   };
@@ -504,7 +504,14 @@ export function kampanyaDurumu(k, iso) {
   return 'aktif';
 }
 export function kampanyaHesapla(kalemler, kampanyalar, iso) {
-  const aktif = (kampanyalar || []).filter((k) => kampanyaDurumu(k, iso) === 'aktif' && (k.slotlar || []).length);
+  // tutar eşikli kampanya (ör. 150.000 TL beyaz eşya alana kahve makinesi): ilgili ürünlerin satır iskontolu tutarı eşiği geçmeli
+  const esikTutari = (k) => kalemler.reduce((a, x) => {
+    const kat = k.esik.kategoriler || [];
+    const u = urunBul(x.kod) || { kategori: x.kategori };
+    return kat.length && !kat.includes(u.kategori) ? a : a + (x.perakende || 0) * (1 - (x.iskonto || 0) / 100) * x.adet;
+  }, 0);
+  const esikTamam = (k) => !k.esik || !k.esik.tutar || esikTutari(k) >= k.esik.tutar;
+  const aktif = (kampanyalar || []).filter((k) => kampanyaDurumu(k, iso) === 'aktif' && (k.slotlar || []).length && esikTamam(k));
   const birimler = [];
   kalemler.forEach((x) => {
     const u = urunBul(x.kod) || { kod: x.kod, kategori: x.kategori, seri: '' };
@@ -534,6 +541,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     if (++adimSay > 3000) return;
     if (toplam > en.toplam + 1e-9) en = { toplam, secim: secim.slice() };
     for (let ki = ki0; ki < aktif.length; ki++) {
+      if (aktif[ki].esik && secim.some((s) => s.k === aktif[ki])) continue; // eşikli kampanya teklif başına bir kez
       for (const es of eslesmeler(aktif[ki], bos)) {
         const kalan = new Set(bos);
         es.forEach((i) => kalan.delete(i));
@@ -554,7 +562,8 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   const oneriler = [];
   const bos = birimler.filter((b) => !kullanilan.has(b.i));
   for (const k of aktif) {
-    if (k.slotlar.length < 2) continue;
+    if (k.slotlar.length < 2 && !k.esik) continue;
+    if (k.esik && en.secim.some((s) => s.k === k)) continue; // eşikli kampanya zaten uygulandı
     const alinan = new Set();
     const eksik = [];
     let ozelDolu = 0; // "bir ürün daha" gibi genel yuva tek başına öneri doğurmasın
@@ -562,7 +571,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
       const b = bos.find((x) => !alinan.has(x.i) && slotUyar(sl, x.u));
       if (b) { alinan.add(b.i); if ((sl.kategoriler || []).length || (sl.kodlar || []).length || (sl.seriler || []).length) ozelDolu++; } else eksik.push(si);
     });
-    if (eksik.length === 1 && ozelDolu >= 1) {
+    if (eksik.length === 1 && (ozelDolu >= 1 || k.esik)) {
       const sl = k.slotlar[eksik[0]];
       // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
       const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
@@ -580,50 +589,51 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   return { uygulanan, toplam: uygulanan.reduce((a, x) => a + x.hakedis, 0), oneriler, cekler, cekToplam: cekler.reduce((a, x) => a + x.tutar, 0) };
 }
 const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: kategoriler || [], kodlar: kodlar || [], seriler: seriler || [], haric: haric || [] });
-// Kasım 2026: "2026 KASIM DİNAMİK FİYAT" dosyasının KASIM BUNDLE sayfası (hak edişler FİYAT TEKLİF ET sayfasındaki bundle seçimiyle aynı)
+// Aralık 2026: "ALSANCAK SİEMENS ARALIK DİNAMİK LİSTESİ 2026" dosyasının ARALIK BUNDLE sayfası.
+// Teklifte hak ediş düşülür, duyurulan indirim bilgi olarak durur. Kasım'ın hediye çeki kampanyaları Aralık dosyasında yok.
 const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu'];
 const GIRIS_OCAK = ['EB6C5PK80O', 'EB6C5PB82O'];
 const GIRIS_DAVLUMBAZ = ['LC64PCC20T', 'LC64PCC50T', 'LC64PCC60T'];
+const SECILI_FIRIN = ['HB012FBH1T', 'HB012FBB1T', 'HB012FBW1T', 'HB514FBR1T']; // HB514FBR1T: phase out iQ300
+const DAVLUMBAZ_HEDIYE_FIRIN = ['HB557JEB6T', 'HB734G1B1', 'HB776G1B1', 'HB778G3B1', 'HR776G3B1', 'HS736G1B2', 'VB558C0S0', 'CM724G1B1', 'HJ852GYB0T', 'HJ852GYN0T', 'HJ852GYW0T', 'HU736AEN0T', 'HU736AEA0T', 'HU736AEV0T', 'HU736AEG0T', 'HR232GEB3', 'HU717ABN0T', 'HU717ABA0T', 'HU717ABV0T', 'CD714GXB1'];
+const CAMASIR_11KG = ['WG64B2A0TR', 'WG64B2AXTR', 'WG64B3A0TR', 'WG64B3AXTR', 'WG64K2Y0TR', 'WG64K2Z0TR', 'WG64K2ZRTR'];
+const FAEM = ['TE651209RW', 'TE655203RW', 'TE657319RW', 'TP516RX3', 'TP517R03', 'TP551E19', 'TP553E05', 'TP601E01', 'TP605EM3', 'TP607ET5', 'TP713R19', 'TP723E19', 'TQ713R03', 'TQ723E03', 'TQ905R03', 'TQ925E03', 'TQ927EZ3'];
+const BEYAZ_ANKASTRE = ['Buzdolabı', 'Çamaşır Makinesi', 'Kurutmalı Çamaşır Makinesi', 'Bulaşık Makinesi', 'Kurutma Makinesi', 'Derin Dondurucu',
+  'Ankastre Fırın', 'Ocak', 'Davlumbaz', 'Mikrodalga', 'Ankastre Bulaşık Makinesi', 'Ankastre Soğutucu', 'Sıcak Tutma Çekmecesi', 'Set'];
+const GIRIS_NOTU = 'Giriş setlerde (HB011* ve giriş segment muadili fırınlar, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil.';
 export function varsayilanKampanyalar() {
-  const kasim = { baslangic: '2026-11-01', bitis: '2026-11-30', aktif: true, kaynak: 'Kasım Bundle sayfası', tur: 'indirim' };
+  const aralik = { baslangic: '2026-12-01', bitis: '2026-12-31', aktif: true, kaynak: 'Aralık Bundle sayfası', tur: 'indirim' };
   return [
     {
-      ...kasim, id: 'kmp-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000,
+      ...aralik, id: 'kmp-2612-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000,
       slotlar: [yuva('Beyaz eşya', LDA), yuva('İkinci beyaz eşya', LDA)],
       not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. Geçerli ürünler: buzdolabı, çamaşır, bulaşık, derin dondurucu.",
     },
     {
-      ...kasim, id: 'kmp-kurutma-lda', ad: 'Seçili beyaz eşya + kurutma makinesi: 10.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 10000, hakedis: 8000,
+      ...aralik, id: 'kmp-2612-kurutma-lda', ad: 'Seçili beyaz eşya + kurutma makinesi: 10.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 10000, hakedis: 8000,
       slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA)],
       not: 'Kurutma makinesiyle birlikte buzdolabı, çamaşır, bulaşık ya da derin dondurucu alımında 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir.',
     },
     {
-      ...kasim, id: 'kmp-ankastre-set', ad: 'Seçili ankastre set alımına 5.000 TL indirim', musteriAd: 'Ankastre set kampanyası', kampanya: 5000, hakedis: 3700,
-      slotlar: [
-        yuva('Seçili fırın', ['Ankastre Fırın'], ['HB012FBH1T', 'HB012FBB1T', 'HB012FBW1T'], [], ['HB011*']),
-        yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK),
-        yuva('Davlumbaz', ['Davlumbaz'], [], [], GIRIS_DAVLUMBAZ),
-      ],
-      not: 'Seçili ankastre fırınlarla (HB012FBH1T, HB012FBB1T, HB012FBW1T ve phase out iQ300 / iQ500 modeller) fırın + ocak + davlumbaz set alana 5.000 TL indirim. KDV dahil 3.700 TL hak ediş ödenir. Giriş setlerde (HB011*, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil. Phase out fırın kodları "Yalnız bu kodlar"a eklenmeli.',
+      ...aralik, id: 'kmp-2612-kurutma-11kg', ad: 'Kurutma + 11 kg çamaşır makinesi: 15.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 15000, hakedis: 11900,
+      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('11 kg çamaşır makinesi', ['Çamaşır Makinesi'], CAMASIR_11KG)],
+      not: 'Kurutma makinesiyle birlikte 11 kg çamaşır makinesi alımında 15.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 11.900 TL fiyat farkı hak edişi ödenir.',
     },
     {
-      ...kasim, id: 'kmp-ankastre-davlumbaz', ad: 'Seçili fırınlarla ankastre set alana LC63KPJ60T davlumbaz hediye', musteriAd: 'Ankastre set kampanyası (davlumbaz hediye)', kampanya: 11200, hakedis: 8800,
-      slotlar: [
-        yuva('Seçili fırın', ['Ankastre Fırın'], ['HB557JEB6T', 'HB734G1B1', 'HB776G1B1', 'HB778G3B1', 'HR776G3B1', 'HS736G1B2', 'VB558C0S0', 'CM724G1B1', 'HJ852GYB0T', 'HJ852GYN0T', 'HJ852GYW0T', 'HU736AEN0T', 'HU736AEA0T', 'HU736AEV0T', 'HU736AEG0T', 'HR232GEB3', 'HU717ABN0T', 'HU717ABA0T', 'HU717ABV0T', 'CD714GXB1'], [], ['HB011*']),
-        yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK),
-        yuva('LC63KPJ60T davlumbaz', ['Davlumbaz'], ['LC63KPJ60T']),
-      ],
-      not: 'Seçili ankastre fırınlarla set (fırın + ocak + davlumbaz) alana 11.200 TL indirim uygulanır (LC63KPJ60T davlumbaz hediye). KDV dahil 8.800 TL hak ediş ödenir. Giriş setlerde (HB011*, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil.',
+      ...aralik, id: 'kmp-2612-ankastre-set', ad: 'Seçili ankastre set alımına 5.000 TL indirim', musteriAd: 'Ankastre set kampanyası', kampanya: 5000, hakedis: 3700,
+      slotlar: [yuva('Seçili fırın', ['Ankastre Fırın'], SECILI_FIRIN, [], ['HB011*']), yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK), yuva('Davlumbaz', ['Davlumbaz'], [], [], GIRIS_DAVLUMBAZ)],
+      not: 'Seçili ankastre fırınlarla (HB012FBH1T, HB012FBB1T, HB012FBW1T ve phase out iQ300 / iQ500 modeller; listede HB514FBR1T) fırın + ocak + davlumbaz set alana 5.000 TL indirim. KDV dahil 3.700 TL hak ediş ödenir. ' + GIRIS_NOTU,
     },
     {
-      ...kasim, id: 'kmp-kahve-cek', tur: 'cek', ad: 'Kahve makinesi alana market hediye çeki', musteriAd: 'Market hediye çeki', kaynak: 'Kasım %5 çalışma dosyası (HEDİYE ÇEKİ sütunu)', kampanya: 0, hakedis: 0, slotlar: [],
-      cekler: { TE651209RW: 1000, TE655203RW: 2000, TE657319RW: 2000, TP516RX3: 2000, TP517R03: 1000, TP713R19: 2000, TQ713R03: 2000, TQ905R03: 3000, TQ927EZ3: 3000 },
-      not: 'Kahve makinesi alana modele göre 1.000 – 3.000 TL market hediye çeki. Çek fiyattan düşülmez, müşteriye ayrıca verilir. Teklifte ve müşteri sayfasında "market hediye çeki" yazar.',
+      ...aralik, id: 'kmp-2612-ankastre-davlumbaz', ad: 'Seçili fırınlarla ankastre set alana LC63KPJ60T davlumbaz hediye', musteriAd: 'Ankastre set kampanyası (davlumbaz hediye)', kampanya: 11200, hakedis: 8800,
+      slotlar: [yuva('Seçili fırın', ['Ankastre Fırın'], DAVLUMBAZ_HEDIYE_FIRIN, [], ['HB011*']), yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK), yuva('LC63KPJ60T davlumbaz', ['Davlumbaz'], ['LC63KPJ60T'])],
+      not: 'Seçili ankastre fırınlarla set (fırın + ocak + davlumbaz) alana 11.200 TL indirim uygulanır (LC63KPJ60T davlumbaz hediye). KDV dahil 8.800 TL hak ediş ödenir. ' + GIRIS_NOTU,
     },
     {
-      ...kasim, id: 'kmp-supurge-cek', tur: 'cek', ad: 'Süpürge alana market hediye çeki', musteriAd: 'Market hediye çeki', kaynak: 'Kasım %5 çalışma dosyası (HEDİYE ÇEKİ sütunu)', kampanya: 0, hakedis: 0, slotlar: [],
-      cekler: { VSM120B: 1000, VSM120XXL: 1000, VSM120HYG: 1000, VSX7XTRM: 1000, VS06B1110: 500, VSC3A210: 500, VSP3AAAA: 500, VSX21A300: 500, VSX21A320: 500, VSX41XTRM: 500 },
-      not: 'Süpürge alana modele göre 500 – 1.000 TL market hediye çeki. Çek fiyattan düşülmez, müşteriye ayrıca verilir.',
+      ...aralik, id: 'kmp-2612-faem', ad: '150.000 TL ve üzeri beyaz eşya alana kahve makinesinde 14.995 TL indirim', musteriAd: 'Kahve makinesi kampanyası', kampanya: 14995, hakedis: 15000,
+      slotlar: [yuva('Tam otomatik kahve makinesi', ['Kahve Makinesi'], FAEM)],
+      esik: { tutar: 150000, kategoriler: BEYAZ_ANKASTRE },
+      not: "150.000 TL ve üzeri beyaz eşya alımında (buzdolabı, çamaşır, bulaşık, kurutma, derin dondurucu ve ankastre ürünler) TP551E19 tam otomatik kahve makinesi %50 (14.995 TL) indirimli; diğer tam otomatik kahve makinelerinde aynı tutarda indirim. KDV dahil 15.000 TL fiyat farkı hak edişi ödenir. Kahve makineleri için 7 Ocak'a kadar montaj şartı var. Sistem 150.000 TL'yi satır iskontolarından sonraki tutarla hesaplar ve teklif başına bir kahve makinesine uygular.",
     },
   ];
 }
