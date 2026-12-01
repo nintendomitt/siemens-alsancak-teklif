@@ -1,10 +1,10 @@
-// Siemens Alsancak · Teklif Sistemi (demo) — Raporlar: kim ne kadar sattı
+// Siemens Alsancak · Teklif Sistemi — Raporlar: kim ne kadar sattı
 import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import {
   SUBELER, tl, sayi, yuzde, tarih, hesapla, useDb, gorunurTeklifler, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul,
-} from './temel.js?v=10';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=10';
+} from './temel.js?v=12';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=12';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -247,6 +247,6 @@ export function Raporlar({ k }) {
     </section>
 
     <div class="serit gri"><${Ikon} ad="bilgi" /><div><b>Rakamlar nasıl hesaplanıyor</b>
-      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Tutarlar KDV dahil teklif tutarıdır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır.${toptanGor ? ' Kâr demoda örnek toptan fiyatlarla hesaplanır; gerçek listede kendi toptanınızla çıkar. Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).' : ''}</small></div></div>
+      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Tutarlar KDV dahil teklif tutarıdır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır.${toptanGor ? ' Kâr örnek toptan fiyatlarla hesaplanır; gerçek toptan girilince kendi rakamlarınızla çıkar. Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).' : ''}</small></div></div>
   </div>`;
 }

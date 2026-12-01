@@ -1,16 +1,19 @@
-// Siemens Alsancak · Teklif Sistemi (demo) — Saturday Online
+// Siemens Alsancak · Teklif Sistemi — Saturday Online
 import { html, render, useState, useEffect, useMemo, useRef } from '../vendor/preact-htm.js';
 import {
   SUBELER, SUBE_RENK, tl, yuzde, yuzdeSayi, tarih, saat, once, kalanGun, telNorm, telGoster, adNorm,
-  hesapla, efektifBirim, toplamIskonto, dbYukle, degistir, sifirla, useDb, urunBul, urunAra, benzerUrunler,
+  hesapla, efektifBirim, toplamIskonto, dbYukle, degistir, useDb, urunBul, urunAra, benzerUrunler,
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
-  oncekiTeklifler, fiyatKarsilastir, musteriLinki, waLink, sayiOku,
+  fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
-} from './temel.js?v=10';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=10';
-import { MusteriTeklif } from './musteri.js?v=10';
-import { ListeYukle, sablonIndir } from './yukle.js?v=10';
-import { Raporlar } from './rapor.js?v=10';
+} from './temel.js?v=12';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=12';
+import { MusteriTeklif } from './musteri.js?v=12';
+import { ListeYukle, sablonIndir } from './yukle.js?v=12';
+import { Raporlar } from './rapor.js?v=12';
+
+// sunucu hataları ekranda bildirim olarak çıkar
+hataBildirici((m) => toast(m, 'hata'));
 
 // ---------- yardımcılar ----------
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
@@ -66,16 +69,11 @@ function useRota() {
   return { parca: yol.split('/').filter(Boolean), sorgu: new URLSearchParams(sorgu || ''), ham: h };
 }
 const git = (y) => { location.hash = y; };
-function cikis() { degistir((d) => { d.oturum = null; }); git('#/giris'); }
-function girisYap(id, hedef) { degistir((d) => { d.oturum = id; }); git(hedef || '#/ozet'); }
+async function cikis() { await cikisYap(); git('#/giris'); }
 
 // ---------- giriş ----------
-function Giris() {
-  const db = useDb();
-  const [secili, setSecili] = useState(db.oturum || 'seref');
-  useEffect(() => { document.title = 'Giriş · Siemens Alsancak Teklif Sistemi'; }, []);
-  return html`<div class="giris">
-    <section class="giris-sol">
+function GirisSol() {
+  return html`<section class="giris-sol">
       <img src="img/logo-koyu.png" alt="Siemens Alsancak" class="giris-logo" />
       <h1>Dört şube.<br />Tek teklif sistemi.</h1>
       <ul>
@@ -84,30 +82,93 @@ function Giris() {
         <li><${Ikon} ad="kisiler" />Kim kime ne teklif verdi, tek ekranda</li>
       </ul>
       <div class="giris-subeler">${SUBELER.map((s) => html`<span><i style=${'background:' + SUBE_RENK[s]}></i>${s}</span>`)}</div>
-    </section>
+    </section>`;
+}
+function Giris() {
+  const db = useDb();
+  const [k, setK] = useState('');
+  const [sifre, setSifre] = useState('');
+  const [hata, setHata] = useState('');
+  const [bekle, setBekle] = useState(false);
+  useEffect(() => { document.title = 'Giriş · Siemens Alsancak Teklif Sistemi'; }, []);
+  const gonder = async (e) => {
+    e.preventDefault();
+    if (!k.trim() || !sifre) { setHata('Kullanıcı adı ve şifreyi yazın.'); return; }
+    setHata(''); setBekle(true);
+    try { await girisYap(k, sifre); git('#/ozet'); } catch (er) { setHata(er.message || String(er)); }
+    setBekle(false);
+  };
+  return html`<div class="giris">
+    <${GirisSol} />
     <section class="giris-sag">
-      <div class="giris-kart">
+      <form class="giris-kart" onSubmit=${gonder}>
         <h2>Giriş yap</h2>
-        <p>Her şube kendi hesabıyla girer. Demoda bir hesap seçmeniz yeterli.</p>
-        <div class="giris-liste">
-          ${db.kullanicilar.filter((x) => !x.pasif).map((k) => html`<button class=${'giris-kisi' + (secili === k.id ? ' secili' : '')} onClick=${() => setSecili(k.id)} onDblClick=${() => girisYap(k.id)}>
-            <${Avatar} k=${k} boyut=${40} />
-            <span><b>${k.ad}</b><small>${k.sube} şubesi · ${k.unvan}</small></span>
-            ${yoneticiMi(k) ? html`<em>Tüm şubeler</em>` : null}
-          </button>`)}
-        </div>
-        <div class="giris-sifre"><${Ikon} ad="kilit" boyut=${14} />Gerçek sürümde her kullanıcı kendi şifresiyle girer.</div>
-        <button class="btn btn-ana btn-buyuk tam" onClick=${() => girisYap(secili)}>Giriş yap <${Ikon} ad="sag" /></button>
-      </div>
-      <p class="giris-not">Demo sürüm · Saturday Online</p>
+        <p>Kullanıcı adınız ve şifrenizle girin. Hesabınız yoksa yöneticiden isteyin.</p>
+        ${db.baglantiYok ? html`<div class="uyari-satir amber"><${Ikon} ad="uyari" boyut=${15} /><span>Sunucu bağlantısı henüz ayarlanmadı.</span></div>` : null}
+        <label class="alan"><span>Kullanıcı adı</span><input value=${k} onInput=${(e) => setK(e.target.value)} placeholder="ör. goztepe" autocomplete="username" autocapitalize="none" spellcheck="false" /></label>
+        <label class="alan"><span>Şifre</span><input type="password" value=${sifre} onInput=${(e) => setSifre(e.target.value)} autocomplete="current-password" /></label>
+        ${hata ? html`<div class="uyari-satir kirmizi"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null}
+        <button type="submit" class="btn btn-ana btn-buyuk tam" disabled=${bekle || db.baglantiYok}>${bekle ? 'Giriş yapılıyor…' : html`Giriş yap <${Ikon} ad="sag" />`}</button>
+      </form>
+      <p class="giris-not">Siemens Alsancak · Saturday Online</p>
     </section>
   </div>`;
+}
+function Bekleme({ baslik, metin, cikisVar }) {
+  return html`<div class="giris">
+    <${GirisSol} />
+    <section class="giris-sag"><div class="giris-kart">
+      <h2>${baslik}</h2><p>${metin}</p>
+      ${cikisVar ? html`<button class="btn btn-buyuk tam" onClick=${cikis}><${Ikon} ad="degistir" boyut=${16} />Çıkış yap</button>` : null}
+    </div></section>
+  </div>`;
+}
+function SifreDegistir({ kapat }) {
+  const [s1, setS1] = useState('');
+  const [s2, setS2] = useState('');
+  const [hata, setHata] = useState('');
+  const [bekle, setBekle] = useState(false);
+  const kaydet = async () => {
+    if (s1.length < 6) { setHata('Şifre en az 6 karakter olmalı.'); return; }
+    if (s1 !== s2) { setHata('İki şifre aynı değil.'); return; }
+    setBekle(true);
+    try { await sifreDegistir(s1); toast('Şifreniz değişti'); kapat(); } catch (e) { setHata(e.message || String(e)); }
+    setBekle(false);
+  };
+  return html`<${Modal} baslik="Şifremi değiştir" alt="Yeni şifre bir sonraki girişte geçerli olur." kapat=${kapat}
+    alttaki=${html`<button class="btn" onClick=${kapat}>Vazgeç</button><button class="btn btn-ana" disabled=${bekle} onClick=${kaydet}>Kaydet</button>`}>
+    <div class="kk-form">
+      <label class="alan"><span>Yeni şifre</span><input type="password" value=${s1} onInput=${(e) => setS1(e.target.value)} autocomplete="new-password" /></label>
+      <label class="alan"><span>Yeni şifre (tekrar)</span><input type="password" value=${s2} onInput=${(e) => setS2(e.target.value)} autocomplete="new-password" /></label>
+    </div>
+    ${hata ? html`<div class="uyari-satir kirmizi" style="margin-top:12px"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null}
+  <//>`;
+}
+// yönetici, şifresini unutan kullanıcıya yeni şifre verir
+function SifreVer({ u, kapat }) {
+  const [s, setS] = useState('');
+  const [hata, setHata] = useState('');
+  const [bekle, setBekle] = useState(false);
+  const kaydet = async () => {
+    if (s.length < 6) { setHata('Şifre en az 6 karakter olmalı.'); return; }
+    setHata(''); setBekle(true);
+    try { await sifreVer(u.id, s); toast(`${u.ad} için yeni şifre kaydedildi; kişiye iletin`); kapat(); } catch (e) { setHata(e.message || String(e)); }
+    setBekle(false);
+  };
+  return html`<${Modal} baslik=${u.ad + ' · yeni şifre'} alt=${'Kullanıcı adı: ' + u.kullanici + '. Kendisi girince "Şifremi değiştir"den değiştirebilir.'} kapat=${kapat}
+    alttaki=${html`<button class="btn" onClick=${kapat}>Vazgeç</button><button class="btn btn-ana" disabled=${bekle} onClick=${kaydet}>${bekle ? 'Kaydediliyor…' : 'Kaydet'}</button>`}>
+    <div class="kk-form">
+      <label class="alan"><span>Yeni şifre</span><input value=${s} onInput=${(e) => setS(e.target.value)} placeholder="en az 6 karakter" autocomplete="new-password" autocapitalize="none" spellcheck="false" autofocus /><small>Kişiye siz iletin.</small></label>
+    </div>
+    ${hata ? html`<div class="uyari-satir kirmizi" style="margin-top:12px"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null}
+  <//>`;
 }
 
 // ---------- kabuk ----------
 function Kabuk({ k, aktif, children }) {
   const db = useDb();
   const [menu, setMenu] = useState(false);
+  const [sifreAcik, setSifreAcik] = useState(false);
   const yon = yoneticiMi(k);
   const dikkat = tumunuGorur(k)
     ? db.teklifler.filter((t) => (t.cakisma && t.cakisma.var && t.cakisma.durum === 'acik') || t.durum === 'onay-bekliyor').length : 0;
@@ -122,8 +183,8 @@ function Kabuk({ k, aktif, children }) {
         <${Ikon} ad=${ik} /><span>${ad}</span>${y === 'ozet' && dikkat > 0 ? html`<em>${dikkat}</em>` : null}</a>`)}</nav>
       <div class="yan-alt">
         <div class="yan-kisi"><${Avatar} k=${k} boyut=${34} /><div><b>${k.ad}</b><small>${k.unvan} · ${k.sube}</small></div></div>
-        <a class="yan-cikis" href="#/giris" onClick=${(e) => { e.preventDefault(); cikis(); }}><${Ikon} ad="degistir" boyut=${16} />Kullanıcı değiştir</a>
-        <div class="demo-rozet">Demo sürüm · veriler bu tarayıcıda saklanır</div>
+        <a class="yan-cikis" href="#/giris" onClick=${(e) => { e.preventDefault(); setSifreAcik(true); }}><${Ikon} ad="kilit" boyut=${16} />Şifremi değiştir</a>
+        <a class="yan-cikis" href="#/giris" onClick=${(e) => { e.preventDefault(); cikis(); }}><${Ikon} ad="degistir" boyut=${16} />Çıkış yap</a>
       </div>
     </aside>
     ${menu ? html`<div class="yan-perde" onClick=${() => setMenu(false)}></div>` : null}
@@ -135,6 +196,7 @@ function Kabuk({ k, aktif, children }) {
       </header>
       <main class="icerik">${children}</main>
     </div>
+    ${sifreAcik ? html`<${SifreDegistir} kapat=${() => setSifreAcik(false)} />` : null}
     <${Toaster} />
   </div>`;
 }
@@ -170,28 +232,11 @@ function Ozet({ k }) {
     return { sb, adet: ts.length, tutar: ts.reduce((a, t) => a + tutar(t, adim), 0) };
   });
   const enCok = Math.max(1, ...subeVeri.map((x) => x.tutar));
-  const tur = db.demoTuru && yoneticiMi(k);
-  const onizle = (id) => { const t = db.teklifler.find((x) => x.id === id); if (t) window.open(musteriLinki(t, db, true), '_blank'); };
-  const adimlar = [
-    { b: 'Kampanya (bundle)', s: 'Fırın + ocak hazır; davlumbaz ekleyin, hak ediş düşsün', f: () => git('#/yeni?demo=kampanya'), yeni: true },
-    { b: 'Raporlar', s: 'Kim ne kadar sattı: kişi, şube, ürün, kampanya', f: () => git('#/raporlar'), yeni: true },
-    { b: 'Çakışma uyarısı', s: 'Menderes\'in teklif verdiği müşteriye yeni teklif açın', f: () => git('#/yeni?demo=cakisma') },
-    { b: 'Kodla ürün ekleyin', s: '"EO6" yazın, ocak seçenekleri açılsın', f: () => git('#/yeni?demo=kod') },
-    { b: 'Müşterinin gördüğü sayfa', s: 'Linke tıklayınca açılan teklif (telefon görünümü)', f: () => onizle('TK-0136') },
-    { b: 'Onay bekleyen teklif', s: 'Menderes %10 sınırını aştı, onayınızı bekliyor', f: () => git('#/teklif/TK-0139') },
-    { b: 'Şube gözüyle bakın', s: 'Menderes olarak girin: yalnız kendi teklifleri', f: () => girisYap('menderes') },
-    { b: 'Fiyat listesi yükleyin', s: 'Excel/CSV yükleyin, zam ve indirimleri görün', f: () => git('#/urunler?yukle') },
-  ];
   return html`<div>
     <div class="sayfa-bas">
       <div><h1 class="selam">${selam}, ${k.ad.split(' ')[0]}</h1><p>${yon ? 'Dört şubenin teklifleri' : `${k.sube} şubesinin teklifleri`} · ${tarih(new Date().toISOString(), { day: 'numeric', month: 'long', weekday: 'long' })}</p></div>
       <div class="eylemler"><a class="btn btn-ana btn-buyuk" href="#/yeni"><${Ikon} ad="arti" />Yeni teklif</a></div>
     </div>
-    ${tur ? html`<section class="kart tur">
-      <div class="tur-bas"><div><h3>Demo turu · 8 adımda sistem</h3><p>Şeref Bey, notlarınızdaki her madde burada; kampanyalar 27 Kasım'da eklendi. Bir adıma tıklayın.</p></div>
-        <button class="ikon-btn" onClick=${() => degistir((d) => { d.demoTuru = false; })} aria-label="Turu kapat"><${Ikon} ad="kapat" /></button></div>
-      <div class="tur-adimlar">${adimlar.map((a, i) => html`<button class="tur-adim" onClick=${a.f}><i>${i + 1}</i><span><b>${a.b}${a.yeni ? html`<em class="yeni-rozet">yeni</em>` : null}</b><small>${a.s}</small></span></button>`)}</div>
-    </section>` : null}
     ${!yonetici ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>${yon ? 'Kendi rakamlarınız' : 'Şube görünümü'}</b><small>${yon ? '' : `Teklif listelerinde ${k.sube} şubesinin tekliflerini görüyorsunuz. `}Aşağıdaki satış rakamları yalnız sizin tekliflerinizden; ekibin raporunu yönetici görür.${yon ? '' : ' Başka şubenin verdiği teklif, aynı müşteriye teklif hazırlarken uyarı olarak çıkar.'}</small></div></div>` : null}
     <div class="kpi-izgara">
       <div class="kart kpi"><small><${Ikon} ad="liste" boyut=${15} />${yonetici ? 'Son 30 gün teklif' : 'Son 30 gün teklifleriniz'}</small><b>${son.length}</b><span>${acik.length} teklif müşteride açık</span></div>
@@ -446,7 +491,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const kmpKod = kampanyaKodlari(kmp.uygulanan);
   const cekKod = Object.fromEntries(kmp.cekler.map((c) => [c.kod, c.tutar]));
   const h = hesapla(kalemler, ekG, adim, kmp.toplam);
-  const onceki = useMemo(() => oncekiTeklifler(db, musteri, duzenleId), [musteri.tel, musteri.ad, db.teklifler.length]);
+  const onceki = useCakisma(musteri, duzenleId);
   const hazirlayan = kullaniciBul(db, hazirlayanId) || k;
   const sube = hazirlayan.sube;
   const hazirlayanlar = db.kullanicilar.filter((u) => u.id === hazirlayanId || (!u.pasif && (yoneticiMi(k) || u.sube === k.sube)));
@@ -487,15 +532,18 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
     setModal(null);
     toast('Fiyatlar önceki teklifle eşitlendi. Kontrol edip oluşturun.');
   };
-  function kaydetVeGit(durum, cakisma) {
+  async function kaydetVeGit(durum, cakisma) {
     let id = null;
+    let yeniNo = null;
+    if (!(duzenleId && db.teklifler.some((x) => x.id === duzenleId))) {
+      try { yeniNo = await yeniTeklifNo(); } catch (e) { toast(e.message || String(e), 'hata'); return; }
+    }
     degistir((d) => {
       const simdi = new Date().toISOString();
       let t = duzenleId ? d.teklifler.find((x) => x.id === duzenleId) : null;
       const yeniMi = !t;
       if (!t) {
-        d.sayac += 1;
-        t = { id: 'TK-' + String(d.sayac).padStart(4, '0'), olusturma: simdi, kullaniciId: hazirlayan.id, sube: hazirlayan.sube, gecmis: [] };
+        t = { id: yeniNo, olusturma: simdi, kullaniciId: hazirlayan.id, sube: hazirlayan.sube, gecmis: [] };
         t.no = t.id;
         d.teklifler.push(t);
       }
@@ -561,7 +609,6 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
                   ${hazirlayanlar.map((u) => html`<option value=${u.id}>${u.ad} · ${u.unvan} · ${u.sube}</option>`)}</select>
                 <small>Müşteri teklif linkinde bu kişiyi görür.</small></label>
             </div>
-            ${!musteri.tel && !musteri.ad && !duzenleId ? html`<button type="button" class="demo-ipucu" style="margin-top:10px" onClick=${() => setMusteri({ ad: 'Ayşe Demir', tel: '0532 000 00 11' })}><${Ikon} ad="bilgi" boyut=${13} />Demo: 0532 000 00 11 yazın, Menderes'in teklifi çıksın</button>` : null}
             <${OncekiUyari} db=${db} onceki=${onceki} sube=${sube} tabanAl=${tabanAl} />
           </div>
         </section>
@@ -595,7 +642,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
         ${toptanGor && h.tahmini ? html`<div class="oz-tahmini"><${Ikon} ad="uyari" boyut=${14} /><span>${h.tahmini} üründe toptan fiyatı yok; bu ürünlerde perakende × ${yuzde(toptanOrani())} alındı, kâr tahminidir.</span></div>` : null}
         ${toptanGor && h.kampanya ? html`<small class="soluk" style="font-size:11.5px">Müşteriden ${tl(h.genel)} + Siemens'ten hak ediş ${tl(h.kampanya)}.</small>` : null}
-        ${toptanGor && /demo/i.test(db.katalog.surum.ad) ? html`<small class="soluk" style="font-size:11.5px">Demo listesinde toptan fiyatlar örnektir.</small>` : null}
+        ${toptanGor && db.katalog.toptanOrnek ? html`<small class="soluk" style="font-size:11.5px">Toptan fiyatlar örnektir; gerçek toptan girilmedi.</small>` : null}
         <div class="ayrac"></div>
         <div class="oz-gec"><label for="gec">Geçerlilik</label>
           <select id="gec" value=${gun} onChange=${(e) => setGun(Number(e.target.value))}>${[3, 7, 15, 30].map((g) => html`<option value=${g}>${g} gün</option>`)}</select>
@@ -877,7 +924,8 @@ function Urunler({ k, yukleAc }) {
   const [q, setQ] = useState('');
   const [kat, setKat] = useState(null);
   const [detay, setDetay] = useState(null);
-  const yukleyebilir = yoneticiMi(k) || k.yetki.listeYukle;
+  // canlıda fiyat listesi Saturday tarafından her ay dinamik listeden güncellenir; buradan yükleme kapalı
+  const yukleyebilir = false;
   const [yukle, setYukle] = useState(!!yukleAc && yukleyebilir);
   useEffect(() => { document.title = 'Fiyat listesi · Siemens Alsancak'; }, []);
   useEffect(() => { if (yukleAc && yukleyebilir) setYukle(true); }, [yukleAc]);
@@ -902,7 +950,7 @@ function Urunler({ k, yukleAc }) {
       ${din.url && yukleyebilir ? html`<button class="btn btn-ikincil" onClick=${() => setYukle('dinamik')}><${Ikon} ad="yenile" boyut=${16} />Tablodan güncelle</button>` : null}
       ${(db.katalog.gecmis || []).length ? html`<small class="soluk">${db.katalog.gecmis.length} önceki liste arşivde</small>` : null}
     </section>
-    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${/demo/i.test(s.ad) ? `Kasım dinamik listeniz: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Toptan fiyatlar örnek: gerçek toptanınız internete konmadı. Dinamik listenizi "Yeni liste yükle" ile yüklerseniz kendi toptanınız yalnız bu cihazda görünür.` : 'Toptan ve perakende fiyatlar yüklenen listeden.'}</div>` : null}
+    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${db.katalog.toptanOrnek ? `Kasım dinamik listeniz: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Toptan fiyatlar örnek: gerçek toptanınız internete konmadı. Yeni ayın listesi Saturday tarafından yüklenir.` : 'Toptan ve perakende fiyatlar yüklenen listeden.'}</div>` : null}
     ${toptanGor && toptansiz.length ? html`<div class="serit amber"><${Ikon} ad="uyari" /><div><b>${toptansiz.length} üründe toptan fiyatı yok</b><small>Dinamik listede "satışa kapalı" ya da "phase-out" yazan ürünler. Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve raporda "toptan yok" uyarısı çıkar. Oranı Yönetim'den değiştirebilirsiniz.</small>
       <div class="eylem"><button class="btn btn-mini" onClick=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')}>${kat === 'toptansiz' ? 'Bütün ürünleri göster' : 'Bu ürünleri göster'}</button></div></div></div>` : null}
     <section class="kart">
@@ -1071,37 +1119,48 @@ function Kampanyalar({ k }) {
 const UNVANLAR = [['Plasiyer', 'Plasiyer'], ['Satış danışmanı', 'Satış danışmanı'], ['Mağaza müdürü', 'Mağaza müdürü'], ['Mağaza', 'Mağaza (ortak hesap)']];
 const unvanSecenek = (v) => (!v || UNVANLAR.some((x) => x[0] === v) ? UNVANLAR : [[v, v], ...UNVANLAR]);
 function KullaniciEkle({ k, kapat }) {
-  const [u, setU] = useState({ ad: '', unvan: 'Plasiyer', sube: k.sube || SUBELER[0], tel: '' });
+  const [u, setU] = useState({ ad: '', kullanici: '', sifre: '', unvan: 'Plasiyer', sube: k.sube || SUBELER[0], tel: '' });
+  const [hata, setHata] = useState('');
+  const [bekle, setBekle] = useState(false);
   const al = (f) => (e) => { const v = e.target.value; setU((x) => ({ ...x, [f]: v })); };
   const ad = u.ad.trim();
-  const ekle = () => {
-    degistir((d) => { d.kullanicilar.push({ id: 'k-' + Date.now().toString(36), ad, unvan: u.unvan, sube: u.sube, rol: 'satis', tel: u.tel.trim(), yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } }); });
-    toast(`${ad} eklendi`);
-    kapat();
+  const kAdi = kullaniciAdi(u.kullanici || u.ad.split(' ')[0] || '');
+  const ekle = async () => {
+    if (!ad) { setHata('Ad soyadı yazın.'); return; }
+    if (!kAdi) { setHata('Kullanıcı adı yazın.'); return; }
+    if (u.sifre.length < 6) { setHata('Şifre en az 6 karakter olmalı.'); return; }
+    setHata(''); setBekle(true);
+    try {
+      await kullaniciOlustur({ kullanici: kAdi, sifre: u.sifre, ad, unvan: u.unvan, sube: u.sube, tel: u.tel.trim() });
+      toast(`${ad} eklendi · kullanıcı adı: ${kAdi}`);
+      kapat();
+    } catch (e) { setHata(e.message || String(e)); }
+    setBekle(false);
   };
-  return html`<${Modal} baslik="Kullanıcı ekle" alt="Plasiyer, satış danışmanı ya da mağaza hesabı. Giriş ekranına eklenir." kapat=${kapat}
-    alttaki=${html`<button class="btn" onClick=${kapat}>Vazgeç</button><button class="btn btn-ana" disabled=${!ad} onClick=${ekle}><${Ikon} ad="arti" boyut=${15} />Ekle</button>`}>
+  return html`<${Modal} baslik="Kullanıcı ekle" alt="Plasiyer, satış danışmanı ya da mağaza hesabı. Kullanıcı adı ve şifreyle girer." kapat=${kapat}
+    alttaki=${html`<button class="btn" onClick=${kapat}>Vazgeç</button><button class="btn btn-ana" disabled=${bekle} onClick=${ekle}><${Ikon} ad="arti" boyut=${15} />${bekle ? 'Açılıyor…' : 'Ekle'}</button>`}>
     <div class="kk-form">
       <label class="alan"><span>Ad soyad</span><input value=${u.ad} onInput=${al('ad')} placeholder="Ör. Sinan Yılmaz" autofocus /></label>
+      <label class="alan"><span>Kullanıcı adı</span><input value=${u.kullanici} onInput=${al('kullanici')} placeholder=${kAdi || 'ör. sinan'} autocapitalize="none" spellcheck="false" /><small>Girişte bu yazılır: <b>${kAdi || '—'}</b></small></label>
+      <label class="alan"><span>Şifre</span><input value=${u.sifre} onInput=${al('sifre')} placeholder="en az 6 karakter" autocomplete="new-password" /><small>Kişiye siz iletin; kendisi sonra değiştirebilir.</small></label>
       <label class="alan"><span>Unvan</span><select value=${u.unvan} onChange=${al('unvan')}>${UNVANLAR.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
       <label class="alan"><span>Şube</span><select value=${u.sube} onChange=${al('sube')}>${SUBELER.map((x) => html`<option value=${x}>${x}</option>`)}</select></label>
       <label class="alan"><span>WhatsApp / cep <em>(isteğe bağlı)</em></span><input value=${u.tel} inputmode="tel" onInput=${al('tel')} placeholder="05xx xxx xx xx" /></label>
     </div>
+    ${hata ? html`<div class="uyari-satir kirmizi" style="margin-top:12px"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null}
     <div class="kk-onizleme"><${Ikon} ad="goz" boyut=${15} /><span>Müşteri teklif linkinde ${u.unvan === 'Mağaza' ? html`<b>${u.sube} şubesi</b> görür` : html`<b>${ad || 'Ad'} · ${u.unvan}</b>, ${u.sube} şubesi görür`}. Başlangıç yetkisi: bütün şubelerin tekliflerini görür (diğer şubelerin müşteri adı gizli), iskonto sınırı %10; karttan değiştirebilirsiniz.</span></div>
   <//>`;
 }
 function Yonetim({ k }) {
   const db = useDb();
-  const [sifirSor, setSifirSor] = useState(false);
   const [ekleAcik, setEkleAcik] = useState(false);
   const [kaldirK, setKaldirK] = useState(null);
+  const [sifreK, setSifreK] = useState(null);
   const teklifSay = (id) => db.teklifler.filter((t) => t.kullaniciId === id).length;
-  const aktifler = db.kullanicilar.filter((u) => !u.pasif);
+  const aktifler = db.kullanicilar.filter((u) => !u.pasif && u.onayli);
+  const bekleyenler = db.kullanicilar.filter((u) => !u.pasif && !u.onayli);
   const pasifler = db.kullanicilar.filter((u) => u.pasif);
-  const kaldir = (u) => degistir((d) => {
-    if (d.teklifler.some((t) => t.kullaniciId === u.id)) d.kullanicilar.find((x) => x.id === u.id).pasif = true;
-    else d.kullanicilar = d.kullanicilar.filter((x) => x.id !== u.id);
-  });
+  const kaldir = (u) => degistir((d) => { d.kullanicilar.find((x) => x.id === u.id).pasif = true; });
   useEffect(() => { document.title = 'Yönetim · Siemens Alsancak'; }, []);
   const kd = (id, fn) => degistir((d) => fn(d.kullanicilar.find((x) => x.id === id)));
   const ay = (fn) => degistir((d) => fn(d.ayarlar));
@@ -1112,12 +1171,17 @@ function Yonetim({ k }) {
     <section class="kart" style="margin-bottom:18px">
       <div class="kart-bas"><div><h3>Kullanıcılar ve yetkiler</h3><small>B2B gibi: kim neyi görür, ne kadar iskonto verir. Müşteri, teklifi hazırlayanın adını ve unvanını görür.</small></div>
         <button class="btn btn-ana btn-mini" onClick=${() => setEkleAcik(true)}><${Ikon} ad="arti" boyut=${14} />Kullanıcı ekle</button></div>
+      ${bekleyenler.length ? html`<div class="kart-govde" style="padding-bottom:0"><div class="serit amber" style="margin:0"><${Ikon} ad="kilit" /><div><b>${bekleyenler.length} hesap onay bekliyor</b>
+        <small>Supabase panelinden ya da başka yoldan açılan hesaplar onaylanana kadar hiçbir şeyi göremez.</small>
+        <div class="eylem">${bekleyenler.map((u) => html`<button class="btn btn-mini" onClick=${() => { kd(u.id, (x) => { x.onayli = true; }); toast(u.ad + ' onaylandı'); }}>${u.ad} (${u.kullanici}) · onayla</button>`)}</div></div></div></div>` : null}
       <div class="kart-govde"><div class="kullanici-izgara">${aktifler.map((u) => { const yon = yoneticiMi(u); return html`<div class="kart kullanici-kart" key=${u.id}>
         <div class="kk-bas"><${Avatar} k=${u} boyut=${40} /><div><input value=${u.ad} onChange=${(e) => kd(u.id, (x) => { x.ad = e.target.value.trim() || x.ad; })} aria-label="Kullanıcı adı" />
           ${yon ? html`<small>${u.sube} şubesi · ${u.unvan}</small>` : html`<div class="kk-secim">
             <select value=${u.unvan} aria-label="Unvan" onChange=${(e) => { const v = e.target.value; kd(u.id, (x) => { x.unvan = v; }); }}>${unvanSecenek(u.unvan).map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
             <select value=${u.sube} aria-label="Şube" onChange=${(e) => { const v = e.target.value; kd(u.id, (x) => { x.sube = v; }); }}>${SUBELER.map((x) => html`<option value=${x}>${x} şubesi</option>`)}</select></div>`}</div>
-          ${yon ? html`<span class="rozet rozet-teal">Yönetici</span>` : u.id !== k.id ? html`<button class="ikon-btn" title="Kullanıcıyı kaldır" aria-label=${u.ad + ' kullanıcısını kaldır'} onClick=${() => setKaldirK(u)}><${Ikon} ad="cop" boyut=${16} /></button>` : null}</div>
+          ${yon ? html`<span class="rozet rozet-teal">Yönetici</span>` : u.id !== k.id ? html`<span class="kk-eylem">
+            <button class="ikon-btn" title="Yeni şifre ver" aria-label=${u.ad + ' için yeni şifre ver'} onClick=${() => setSifreK(u)}><${Ikon} ad="kilit" boyut=${16} /></button>
+            <button class="ikon-btn" title="Kullanıcıyı kaldır" aria-label=${u.ad + ' kullanıcısını kaldır'} onClick=${() => setKaldirK(u)}><${Ikon} ad="cop" boyut=${16} /></button></span>` : null}</div>
         <${Anahtar} acik=${yon || u.yetki.tumunuGor} kapali=${yon} degis=${(v) => kd(u.id, (x) => { x.yetki.tumunuGor = v; })} etiket="Bütün şubelerin tekliflerini görsün" aciklama="Başka şubenin tekliflerinde müşteri adı ve telefonu gizli kalır. Kapalıyken yalnız kendi şubesini görür; çakışma uyarısı her durumda çıkar." />
         <${Anahtar} acik=${yon || u.yetki.toptanGor} kapali=${yon} degis=${(v) => kd(u.id, (x) => { x.yetki.toptanGor = v; })} etiket="Toptan fiyatı ve kârı görsün" />
         <${Anahtar} acik=${yon || u.yetki.listeYukle} kapali=${yon} degis=${(v) => kd(u.id, (x) => { x.yetki.listeYukle = v; })} etiket="Fiyat listesi yükleyebilsin" />
@@ -1127,9 +1191,10 @@ function Yonetim({ k }) {
       ${pasifler.length ? html`<div class="pasif-liste"><span class="soluk">Kaldırılanlar (teklifleri ve raporları duruyor):</span>${pasifler.map((u) => html`<span class="pasif-k" key=${u.id}>${u.ad} · ${u.sube}<button class="btn btn-mini" onClick=${() => { kd(u.id, (x) => { delete x.pasif; }); toast(u.ad + ' geri alındı'); }}>Geri al</button></span>`)}</div>` : null}</div>
     </section>
     ${ekleAcik ? html`<${KullaniciEkle} k=${k} kapat=${() => setEkleAcik(false)} />` : null}
+    ${sifreK ? html`<${SifreVer} u=${sifreK} kapat=${() => setSifreK(null)} />` : null}
     ${kaldirK ? html`<${Modal} baslik=${kaldirK.ad + ' kaldırılsın mı?'} alt="Giriş ekranından çıkar." kapat=${() => setKaldirK(null)}
       alttaki=${html`<button class="btn" onClick=${() => setKaldirK(null)}>Vazgeç</button><button class="btn btn-tehlike" onClick=${() => { kaldir(kaldirK); toast(kaldirK.ad + ' kaldırıldı'); setKaldirK(null); }}><${Ikon} ad="cop" boyut=${15} />Kaldır</button>`}>
-      <p class="soluk">${teklifSay(kaldirK.id) ? `${teklifSay(kaldirK.id)} teklifi var. Teklifler silinmez; raporlarda adıyla kalır. İsterseniz sonra "Geri al" ile döndürürsünüz.` : 'Henüz teklifi yok; kullanıcı tamamen silinir.'}</p><//>` : null}
+      <p class="soluk">${teklifSay(kaldirK.id) ? `${teklifSay(kaldirK.id)} teklifi var. ` : ''}Giriş yapamaz; teklifleri silinmez, raporlarda adıyla kalır. İsterseniz sonra "Geri al" ile döndürürsünüz.</p><//>` : null}
     <section class="kart" style="margin-bottom:18px">
       <div class="kart-bas"><h3>Teklif kuralları</h3><small>Bütün şubeler için geçerli</small></div>
       <div class="kart-govde"><div class="ayar-izgara">
@@ -1142,12 +1207,6 @@ function Yonetim({ k }) {
         <label class="alan"><span>Mağaza telefonu</span><input value=${A.merkezTel} onChange=${(e) => ay((x) => { x.merkezTel = e.target.value; })} /><small>Müşteri sayfasındaki "Ara" düğmesi.</small></label>
       </div></div>
     </section>
-    <section class="kart"><div class="kart-bas"><h3>Demo</h3><small>Örnek verileri baştan kurar</small></div>
-      <div class="kart-govde" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="soluk">Denemelerde eklenen teklifler silinir, 10 örnek teklif geri gelir.</span>
-        <button class="btn btn-tehlike" onClick=${() => setSifirSor(true)}><${Ikon} ad="yenile" boyut=${16} />Demo verisini sıfırla</button></div></section>
-    ${sifirSor ? html`<${Modal} baslik="Demo verisi sıfırlansın mı?" alt="Bu tarayıcıdaki bütün denemeler silinir." kapat=${() => setSifirSor(false)}
-      alttaki=${html`<button class="btn" onClick=${() => setSifirSor(false)}>Vazgeç</button><button class="btn btn-koyu" onClick=${() => { sifirla(); toast('Demo verisi sıfırlandı'); git('#/giris'); }}>Sıfırla</button>`}>
-      <p class="soluk">Kullanıcılar, ayarlar, fiyat listesi ve teklifler ilk haline döner.</p><//>` : null}
   </div>`;
 }
 
@@ -1158,9 +1217,11 @@ function App() {
   const yol = r.parca.join('/');
   useEffect(() => { window.scrollTo(0, 0); }, [yol]);
   if (r.parca[0] === 't') return html`<${MusteriTeklif} key=${(r.parca[1] || '') + (r.sorgu.has('onizleme') ? '-o' : '')} paket=${r.parca[1] || ''} onizleme=${r.sorgu.has('onizleme')} />`;
+  if (db.yukleniyor) return html`<${Bekleme} baslik="Yükleniyor…" metin="Teklifler sunucudan alınıyor." />`;
+  if (db.onayBekliyor) return html`<${Bekleme} baslik="Hesabınız onay bekliyor" metin="Yönetici hesabınızı onaylayıp şubenizi seçince teklifleri görebilirsiniz." cikisVar />`;
   const k = aktifKullanici(db);
-  if (!k || r.parca[0] === 'giris') return html`<${Giris} />`;
-  const s = r.parca[0] || 'ozet';
+  if (!k) return html`<${Giris} />`;
+  const s = r.parca[0] && r.parca[0] !== 'giris' ? r.parca[0] : 'ozet';
   let sayfa;
   let aktif = s;
   if (s === 'ozet') sayfa = html`<${Ozet} k=${k} />`;

@@ -1,7 +1,7 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, degistir, veri, SUBELER, waLink, basHarf, SUBE_RENK } from './temel.js?v=10';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=10';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay } from './temel.js?v=12';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=12';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 
@@ -30,23 +30,12 @@ function UrunSayfasi({ s, kapat }) {
 export function MusteriTeklif({ paket, onizleme }) {
   const p = useMemo(() => paketCoz(paket), [paket]);
   const [detay, setDetay] = useState(null);
-  const [onay, setOnay] = useState(() => {
-    const d = veri();
-    const t = p && d && d.teklifler.find((x) => x.id === p.id);
-    return t && t.durum === 'onaylandi' && !onizleme ? 'tamam' : null;
-  });
+  const [onay, setOnay] = useState(null);
+  // müşteri linki açınca sunucuya "gördü" yazılır (giriş gerekmez, linkteki anahtarla); daha önce onayladıysa gösterilir
   useEffect(() => {
     document.title = p ? `Teklifiniz ${p.id} · Siemens Alsancak` : 'Teklif bulunamadı · Siemens Alsancak';
-    if (!p || onizleme) return;
-    const d = veri();
-    const t = d && d.teklifler.find((x) => x.id === p.id);
-    if (t && t.durum === 'gonderildi') {
-      degistir((dd) => {
-        const x = dd.teklifler.find((y) => y.id === p.id);
-        x.durum = 'goruldu';
-        x.gecmis.push({ t: new Date().toISOString(), olay: 'Müşteri linki açtı', kim: 'Müşteri' });
-      });
-    }
+    if (!p || !p.a) return;
+    musteriOlay(p.id, p.a, onizleme ? 'durum' : 'gordu').then((d) => { if (d === 'onaylandi' && !onizleme) setOnay('tamam'); });
   }, [paket]);
 
   if (!p) {
@@ -74,12 +63,7 @@ export function MusteriTeklif({ paket, onizleme }) {
   const tel = (d && d.ayarlar.merkezTel) || '0850 307 02 57';
   const telLink = 'tel:' + tel.replace(/\s/g, '');
   const onayla = () => {
-    if (!onizleme && d && d.teklifler.some((x) => x.id === p.id)) {
-      degistir((dd) => {
-        const x = dd.teklifler.find((y) => y.id === p.id);
-        if (x.durum !== 'onaylandi') { x.durum = 'onaylandi'; x.gecmis.push({ t: new Date().toISOString(), olay: 'Müşteri teklifi onayladı', kim: 'Müşteri' }); }
-      });
-    }
+    if (!onizleme && p.a) musteriOlay(p.id, p.a, 'onay'); // sunucuya "onayladı" yazılır, mağaza görür
     setOnay('yeni');
   };
   return html`<div class="mt">

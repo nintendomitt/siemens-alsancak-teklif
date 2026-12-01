@@ -1,6 +1,8 @@
-// Teklif sistemi demo — veri, hesap ve yardımcılar
+// Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
-import { DEMO_KATALOG } from './katalog.js?v=10';
+import { createClient } from '../vendor/supabase.js';
+import { DEMO_KATALOG } from './katalog.js?v=12';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=12';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -139,78 +141,284 @@ export function kampanyaPayi(teklif, kod, adim) {
 export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - kampanyaPayi(teklif, kalem.kod, adim)) * (1 - (teklif.ekIskonto || 0) / 100);
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
-// ---------- depolama ----------
-const SURUM = 7;
-const ANAHTAR = 'sa-teklif-demo-v7';
-const ESKI_ANAHTARLAR = ['sa-teklif-demo-v6', 'sa-teklif-demo-v5', 'sa-teklif-demo-v4', 'sa-teklif-demo-v3', 'sa-teklif-demo-v2', 'sa-teklif-demo-v1'];
-const TOHUM_IDLER = Array.from({ length: 30 }, (_, i) => 'TK-0' + (111 + i));
-const TOHUM_KULLANICI = ['seref', 'goztepe', 'karsiyaka', 'menderes', 'sinan', 'ozgur'];
+// ---------- depolama: Supabase ortak veritabanı ----------
+// Uygulama bellekteki `db` nesnesiyle çalışır (ekranlar bu yapıyı okur). Girişten sonra veriler Supabase'ten gelir;
+// `degistir` ile yapılan her değişikliğin farkı bulunur ve arka planda sunucuya yazılır. Başka kullanıcıların
+// değişiklikleri 30 saniyede bir ve sekmeye dönüldüğünde çekilir. Müşterinin adı ve telefonu ayrı tabloda durur;
+// başka şubenin müşterisi tarayıcıya hiç gelmez (veritabanı kuralları, supabase/kurulum.sql).
+const SURUM = 8;
+const VARSAYILAN_AYAR = { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN };
+let sb = null;
 let db = null;
+let anlik = null;          // sunucudaki son bilinen hal; fark bu hale göre bulunur
+let sonTeklif = null;      // en son çekilen değişikliğin sunucu zamanı
+let sonMusteri = null;
+let kuyruk = Promise.resolve();
+let yenileme = null;
 const dinleyiciler = new Set();
-const haber = () => dinleyiciler.forEach((f) => f());
+let surum = 0; // her değişiklikte artar; abone olmadan önce gelen haber kaçmasın diye
+const haber = () => { surum++; dinleyiciler.forEach((f) => f()); };
+let hataYaz = (m) => console.warn(m);
+export function hataBildirici(f) { hataYaz = f; }
+
+function bosDb() {
+  return {
+    surum: SURUM, oturum: null, yukleniyor: false, onayBekliyor: false, baglantiYok: false,
+    kullanicilar: [], teklifler: [], kampanyalar: varsayilanKampanyalar(), ayarlar: { ...VARSAYILAN_AYAR },
+    katalog: {
+      urunler: DEMO_KATALOG.map((u) => ({ ...u })),
+      toptanOrnek: true, // gerçek bayi toptanı yayına konmaz; listedeki toptanlar örnek
+      surum: { ad: 'Kasım 2026 dinamik liste', tarih: '2026-11-28T12:00:00.000Z', yukleyen: 'Saturday Online', adet: DEMO_KATALOG.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Kasım dinamik fiyat listesi · görseller Siemens TR' },
+      gecmis: [], dinamik: { url: '', son: null },
+    },
+  };
+}
+
+// kullanıcı adı: küçük harf, Türkçe harfler sadeleşir (Özgür → ozgur), boşluk ve işaret atılır
+export const kullaniciAdi = (s) => trKucuk(s).replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9._-]/g, '');
+
+// sunucu satırı ↔ uygulama nesnesi
+const profilKullanici = (p) => ({
+  id: p.id, kullanici: p.kullanici, ad: p.ad || p.kullanici, unvan: p.unvan, sube: p.sube, rol: p.rol, tel: p.tel || '',
+  pasif: !!p.pasif, onayli: !!p.onayli, yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10, ...(p.yetki || {}) },
+});
+const profilSatir = (u) => ({ ad: u.ad, unvan: u.unvan, sube: u.sube, tel: u.tel || '', pasif: !!u.pasif, onayli: !!u.onayli, yetki: u.yetki });
+function teklifKur(r, m) {
+  return {
+    ...(r.veri || {}), id: r.id, no: r.id, sube: r.sube, kullaniciId: r.kullanici_id, durum: r.durum, olusturma: r.olusturma,
+    musteri: m ? { ad: m.ad, tel: m.tel, telNorm: m.tel_norm, adNorm: m.ad_norm } : { ad: '', tel: '', telNorm: '', adNorm: '', gizli: true },
+    linkAnahtar: m ? m.link_anahtar : null,
+  };
+}
+function teklifSatir(t) {
+  const { id, no, sube, kullaniciId, durum, olusturma, musteri, linkAnahtar, ...veri } = t;
+  return { id, sube, kullanici_id: kullaniciId, durum, olusturma, veri };
+}
+const musteriSatir = (t) => ({
+  teklif_id: t.id, sube: t.sube, ad: t.musteri.ad || '', tel: t.musteri.tel || '',
+  tel_norm: telNorm(t.musteri.tel), ad_norm: adNorm(t.musteri.ad), link_anahtar: t.linkAnahtar,
+});
+const musteriYerel = (t) => ({ teklif_id: t.id, ad: t.musteri.ad, tel: t.musteri.tel, tel_norm: t.musteri.telNorm, ad_norm: t.musteri.adNorm, link_anahtar: t.linkAnahtar });
+function anlikAl(d) {
+  return {
+    teklif: new Map(d.teklifler.map((t) => [t.id, JSON.stringify(teklifSatir(t))])),
+    musteri: new Map(d.teklifler.filter((t) => !t.musteri.gizli).map((t) => [t.id, JSON.stringify(musteriSatir(t))])),
+    profil: new Map(d.kullanicilar.map((u) => [u.id, JSON.stringify(profilSatir(u))])),
+    ayarlar: JSON.stringify(d.ayarlar),
+    kampanyalar: JSON.stringify(d.kampanyalar),
+  };
+}
+const yeniAnahtar = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, '');
+const enGec = (satirlar, once) => satirlar.reduce((a, r) => (!a || r.guncelleme > a ? r.guncelleme : a), once || null);
+// aynı anda kaydedilen iki işlemden geç biteni kaçmasın: değişiklikler 10 sn geriden istenir (tekrar gelen satır aynen yazılır)
+const geriden = (s) => { const z = Date.parse(s); return Number.isNaN(z) ? s : new Date(z - 10000).toISOString(); };
+const yaz = async (s) => { const { error } = await s; if (error) throw error; };
+// Supabase bir istekte en çok 1000 satır döndürür: sayfa sayfa çek
+async function hepsiniCek(sorgu) {
+  const sonuc = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sorgu().range(i, i + 999);
+    if (error) throw error;
+    sonuc.push(...data);
+    if (data.length < 1000) return sonuc;
+  }
+}
+function ayarlariUygula(d, satirlar) {
+  for (const a of satirlar) {
+    if (a.anahtar === 'ayarlar' && a.deger) d.ayarlar = { ...VARSAYILAN_AYAR, ...a.deger };
+    else if (a.anahtar === 'kampanyalar' && Array.isArray(a.deger)) d.kampanyalar = a.deger;
+  }
+}
+async function veriCek(uid) {
+  const [pr, ay, tk, ms] = await Promise.all([
+    hepsiniCek(() => sb.from('profil').select('*').order('olusturma')),
+    hepsiniCek(() => sb.from('ayar').select('*')),
+    hepsiniCek(() => sb.from('teklif').select('*').order('olusturma')),
+    hepsiniCek(() => sb.from('teklif_musteri').select('*')),
+  ]);
+  const d = bosDb();
+  d.oturum = uid;
+  d.kullanicilar = pr.map(profilKullanici);
+  const ben = pr.find((p) => p.id === uid);
+  if (!ben || !ben.onayli || ben.pasif) { d.onayBekliyor = true; db = d; anlik = null; haber(); return; }
+  ayarlariUygula(d, ay);
+  const mm = new Map(ms.map((m) => [m.teklif_id, m]));
+  d.teklifler = tk.map((r) => teklifKur(r, mm.get(r.id)));
+  sonTeklif = enGec(tk); sonMusteri = enGec(ms);
+  db = d;
+  anlik = anlikAl(d);
+  haber();
+  clearInterval(yenileme);
+  yenileme = setInterval(() => { if (document.visibilityState === 'visible') kuyrugaEkle(deltaCek); }, 30000);
+}
+async function deltaCek() {
+  if (!sb || !db || !db.oturum || db.onayBekliyor || !anlik) return;
+  const [pr, ay, tk, ms] = await Promise.all([
+    hepsiniCek(() => sb.from('profil').select('*').order('olusturma')),
+    hepsiniCek(() => sb.from('ayar').select('*')),
+    hepsiniCek(() => (sonTeklif ? sb.from('teklif').select('*').gte('guncelleme', geriden(sonTeklif)) : sb.from('teklif').select('*'))),
+    hepsiniCek(() => (sonMusteri ? sb.from('teklif_musteri').select('*').gte('guncelleme', geriden(sonMusteri)) : sb.from('teklif_musteri').select('*'))),
+  ]);
+  const ben = pr.find((p) => p.id === db.oturum);
+  if (!ben || !ben.onayli || ben.pasif) { await cikisYap(); return; } // yetkisi kaldırıldı
+  db.kullanicilar = pr.map(profilKullanici);
+  ayarlariUygula(db, ay);
+  const mm = new Map(ms.map((m) => [m.teklif_id, m]));
+  const idx = new Map(db.teklifler.map((t, i) => [t.id, i]));
+  for (const r of tk) {
+    const eski = idx.has(r.id) ? db.teklifler[idx.get(r.id)] : null;
+    const m = mm.get(r.id) || (eski && !eski.musteri.gizli ? musteriYerel(eski) : null);
+    mm.delete(r.id);
+    const t = teklifKur(r, m);
+    if (eski) db.teklifler[idx.get(r.id)] = t; else { idx.set(r.id, db.teklifler.length); db.teklifler.push(t); }
+  }
+  for (const [id, m] of mm) { // yalnız müşteri satırı değişenler
+    const i = idx.get(id);
+    if (i != null) db.teklifler[i] = { ...db.teklifler[i], musteri: { ad: m.ad, tel: m.tel, telNorm: m.tel_norm, adNorm: m.ad_norm }, linkAnahtar: m.link_anahtar };
+  }
+  sonTeklif = enGec(tk, sonTeklif); sonMusteri = enGec(ms, sonMusteri);
+  anlik = anlikAl(db);
+  haber();
+}
+function kuyrugaEkle(is) {
+  kuyruk = kuyruk.then(is).catch(async (e) => {
+    hataYaz('Kaydedilemedi ya da güncellenemedi: ' + ((e && e.message) || e) + '. Sayfa sunucudaki hale getirildi.');
+    try { if (db && db.oturum) await veriCek(db.oturum); } catch (x) { /* bağlantı yok */ }
+  });
+  return kuyruk;
+}
+// değişiklik farkını sunucuya yaz (teklif önce, müşteri satırı sonra: bağlı tablo)
+function kaydetSunucu() {
+  if (!sb || !db || !db.oturum || !anlik) return;
+  for (const t of db.teklifler) if (!t.musteri.gizli && !t.linkAnahtar) t.linkAnahtar = yeniAnahtar();
+  const yeni = anlikAl(db);
+  const tek = []; const mus = []; const prof = []; const ayar = [];
+  for (const [id, j] of yeni.teklif) if (anlik.teklif.get(id) !== j) tek.push(JSON.parse(j));
+  for (const [id, j] of yeni.musteri) if (anlik.musteri.get(id) !== j) mus.push(JSON.parse(j));
+  for (const [id, j] of yeni.profil) if (anlik.profil.get(id) !== j) prof.push({ id, ...JSON.parse(j) });
+  if (yeni.ayarlar !== anlik.ayarlar) ayar.push({ anahtar: 'ayarlar', deger: db.ayarlar });
+  if (yeni.kampanyalar !== anlik.kampanyalar) ayar.push({ anahtar: 'kampanyalar', deger: db.kampanyalar });
+  anlik = yeni;
+  if (!tek.length && !mus.length && !prof.length && !ayar.length) return;
+  kuyrugaEkle(async () => {
+    if (tek.length) await yaz(sb.from('teklif').upsert(tek));
+    if (mus.length) await yaz(sb.from('teklif_musteri').upsert(mus));
+    for (const p of prof) { const { id, ...alan } = p; await yaz(sb.from('profil').update(alan).eq('id', id)); }
+    if (ayar.length) await yaz(sb.from('ayar').upsert(ayar));
+    if (tek.length || mus.length) await deltaCek(); // sunucunun birleştirdiği hali (müşteri kayıtları, geçmiş) geri al
+  });
+}
 
 export function dbYukle() {
-  try {
-    const s = localStorage.getItem(ANAHTAR);
-    if (s) {
-      const d = JSON.parse(s);
-      if (d && d.surum === SURUM) { db = d; return db; }
-    }
-    // v6 → v7: bütün veri aynen kalır; şube kullanıcıları diğer şubelerin tekliflerini (müşteri adı gizli) görür
-    const s6 = localStorage.getItem('sa-teklif-demo-v6');
-    const d6 = s6 ? JSON.parse(s6) : null;
-    if (d6 && d6.surum === 6 && Array.isArray(d6.kullanicilar)) {
-      d6.kullanicilar.forEach((u) => { if (u.rol !== 'yonetici' && u.yetki) u.yetki.tumunuGor = true; });
-      d6.surum = SURUM;
-      db = d6;
-      kaydet();
-      localStorage.removeItem('sa-teklif-demo-v6');
-      return db;
-    }
-  } catch (e) { /* bozuk veri → yeniden tohumla */ }
-  db = tohumla();
-  // önceki demo sürümünde kullanıcının açtığı teklifleri, eklediği kampanyaları ve oturumu taşı
-  try {
-    const anahtar = ESKI_ANAHTARLAR.find((a) => localStorage.getItem(a));
-    const eski = anahtar ? JSON.parse(localStorage.getItem(anahtar)) : null;
-    if (eski && Array.isArray(eski.teklifler)) {
-      const kendi = eski.teklifler.filter((t) => !TOHUM_IDLER.includes(t.id));
-      db.teklifler.push(...kendi.map((t) => ({ ...t, kampanyalar: t.kampanyalar || [], kampanyaTutar: t.kampanyaTutar || 0 })));
-      const varsayilanId = new Set(db.kampanyalar.map((k) => k.id).concat(['kmp-kurutma', 'kmp-camasir-bulasik', 'kmp-davlumbaz-hediye', 'kmp-lda-2li', 'kmp-kurutma-lda', 'kmp-ankastre-set', 'kmp-ankastre-davlumbaz']));
-      db.kampanyalar.push(...(eski.kampanyalar || []).filter((k) => !varsayilanId.has(k.id)));
-      db.kullanicilar.push(...(eski.kullanicilar || []).filter((u) => !TOHUM_KULLANICI.includes(u.id)));
-      db.sayac = Math.max(db.sayac, eski.sayac || 0);
-      if (eski.oturum) db.oturum = eski.oturum;
-      if (eski.ayarlar) db.ayarlar = { ...db.ayarlar, ...eski.ayarlar };
-      // kullanıcının yüklediği fiyat listesi korunur (demo listesi yeni sürümüyle gelir)
-      if (eski.katalog && eski.katalog.surum && !/demo/i.test(eski.katalog.surum.ad || '') && Array.isArray(eski.katalog.urunler)) db.katalog = eski.katalog;
-    }
-    ESKI_ANAHTARLAR.forEach((a) => localStorage.removeItem(a));
-  } catch (e) { /* eski veri okunamadı */ }
-  kaydet();
+  db = bosDb();
+  try { Object.keys(localStorage).filter((k) => k.startsWith('sa-teklif-demo')).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* yok say */ }
+  if (!BAGLANTI.url || !BAGLANTI.anahtar) { db.baglantiYok = true; return db; }
+  sb = createClient(BAGLANTI.url, BAGLANTI.anahtar, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'sa-teklif-oturum' } });
+  sb.auth.onAuthStateChange((olay) => { if (olay === 'SIGNED_OUT' && db && db.oturum) { clearInterval(yenileme); db = bosDb(); anlik = null; haber(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && db && db.oturum && anlik) kuyrugaEkle(deltaCek); });
+  db.yukleniyor = true;
+  sb.auth.getSession()
+    .then(({ data }) => (data.session ? veriCek(data.session.user.id) : null))
+    .catch((e) => hataYaz('Sunucuya bağlanılamadı: ' + ((e && e.message) || e)))
+    .finally(() => { if (db) db.yukleniyor = false; haber(); });
   return db;
 }
-export function kaydet() {
-  try { localStorage.setItem(ANAHTAR, JSON.stringify(db)); } catch (e) { console.warn('kaydedilemedi', e); }
+export async function girisYap(kullanici, sifre) {
+  if (!sb) throw new Error('Sunucu bağlantısı ayarlanmamış.');
+  const { data, error } = await sb.auth.signInWithPassword({ email: EPOSTA(kullaniciAdi(kullanici)), password: sifre });
+  if (error) throw new Error('Kullanıcı adı ya da şifre hatalı.');
+  db.yukleniyor = true; haber();
+  try { await veriCek(data.user.id); } finally { if (db) db.yukleniyor = false; haber(); }
 }
-export function degistir(fn) { fn(db); kaydet(); haber(); }
-export function sifirla() { localStorage.removeItem(ANAHTAR); db = tohumla(); kaydet(); haber(); }
+export async function cikisYap() {
+  clearInterval(yenileme);
+  try { if (sb) await sb.auth.signOut(); } catch (e) { /* yok say */ }
+  db = bosDb(); anlik = null; sonTeklif = null; sonMusteri = null;
+  haber();
+}
+export async function sifreDegistir(yeni) {
+  const { error } = await sb.auth.updateUser({ password: yeni });
+  if (error) throw new Error(/least|short|weak/i.test(error.message) ? 'Şifre en az 6 karakter olmalı.' : error.message);
+}
+// yönetici yeni kullanıcı açar: önce davet (yalnız yönetici yazabilir), sonra ikinci (oturum tutmayan) istemciyle kayıt.
+// Veritabanı hesabı yalnız 15 dakika içindeki davetle açar; profil davetteki şube, unvan ve yetkiyle onaylı gelir.
+export async function kullaniciOlustur({ kullanici, sifre, ad, unvan, sube, tel, yetki }) {
+  const k = kullaniciAdi(kullanici);
+  if (!k) throw new Error('Kullanıcı adı geçersiz.');
+  if (db.kullanicilar.some((u) => u.kullanici === k)) throw new Error('Bu kullanıcı adı zaten var.');
+  const izin = yetki || { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 };
+  const { error: davetHata } = await sb.from('davet').upsert({ kullanici: k, ad, unvan, sube, tel: tel || '', yetki: izin });
+  if (davetHata) throw new Error('Kullanıcı açılamadı: ' + davetHata.message);
+  const ikinci = createClient(BAGLANTI.url, BAGLANTI.anahtar, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sa-teklif-yeni-kullanici' } });
+  const { data, error } = await ikinci.auth.signUp({ email: EPOSTA(k), password: sifre });
+  const id = !error && data && data.user && data.user.id;
+  if (!id) {
+    await sb.from('davet').delete().eq('kullanici', k);
+    const m = (error && error.message) || '';
+    throw new Error(/registered|exists/i.test(m) ? 'Bu kullanıcı adı daha önce kullanılmış; başka bir ad seçin.'
+      : /least|short|weak/i.test(m) ? 'Şifre en az 6 karakter olmalı.' : 'Kullanıcı açılamadı' + (m ? ': ' + m : '.'));
+  }
+  await kuyrugaEkle(deltaCek);
+  return id;
+}
+// yönetici, şifresini unutan kullanıcıya yeni şifre verir (veritabanında yalnız yöneticiye açık işlem)
+export async function sifreVer(id, yeni) {
+  if ((yeni || '').length < 6) throw new Error('Şifre en az 6 karakter olmalı.');
+  const { error } = await sb.rpc('sifre_ver', { p_id: id, p_sifre: yeni });
+  if (error) throw new Error('Şifre kaydedilemedi: ' + error.message);
+}
+// teklif numarası kayıt anında sunucudan alınır: şubeler aynı anda kaydetse de çakışmaz, numara boşa gitmez
+export async function yeniTeklifNo() {
+  if (!sb) throw new Error('Sunucu bağlantısı yok.');
+  const { data, error } = await sb.rpc('yeni_teklif_no');
+  if (error || !data) throw new Error('Teklif numarası alınamadı; internet bağlantısını kontrol edin.');
+  return data;
+}
+// müşteri sayfası (girişsiz): linkteki anahtarla "gördü" / "onayladı" yazar ya da durumu okur
+export async function musteriOlay(id, anahtar, olay) {
+  if (!sb || !id || !anahtar) return null;
+  const { data, error } = await sb.rpc('musteri_olay', { p_id: id, p_anahtar: anahtar, p_olay: olay });
+  return error ? null : data;
+}
+// çakışma kontrolü sunucuda: isim, soyisim, telefon ayrı ayrı; başka şubenin müşteri adı gelmez
+export function useCakisma(musteri, haricId) {
+  const [sonuc, setSonuc] = useState({ kesin: [], olasi: [], eslesme: {} });
+  useEffect(() => {
+    const tn = telNorm(musteri.tel);
+    const an = adNorm(musteri.ad);
+    if (!sb || (tn.length !== 10 && an.split(' ').filter(Boolean).length < 2)) { setSonuc({ kesin: [], olasi: [], eslesme: {} }); return undefined; }
+    let iptal = false;
+    const zaman = setTimeout(async () => {
+      const { data, error } = await sb.rpc('cakisma_kontrol', { p_ad_norm: an, p_tel_norm: tn, p_haric: haricId || null, p_gun: (db && db.ayarlar.cakismaGun) || 30 });
+      if (iptal || error || !data) return;
+      const kesin = []; const olasi = []; const eslesme = {};
+      for (const r of data) {
+        const yerel = db.teklifler.find((x) => x.id === r.id);
+        const t = yerel || teklifKur(r, null);
+        (r.tel ? kesin : olasi).push(t);
+        eslesme[r.id] = { isim: r.isim, soyisim: r.soyisim, tel: r.tel };
+      }
+      const sirala = (a) => a.sort((x, y) => new Date(y.olusturma) - new Date(x.olusturma));
+      setSonuc({ kesin: sirala(kesin), olasi: sirala(olasi), eslesme });
+    }, 350);
+    return () => { iptal = true; clearTimeout(zaman); };
+  }, [musteri.tel, musteri.ad, haricId]);
+  return sonuc;
+}
+export function degistir(fn) { fn(db); kaydetSunucu(); haber(); }
 export const veri = () => db;
 export function useDb() {
   const [, set] = useState(0);
+  const gorulen = surum; // bu çizimin gördüğü sürüm
   useEffect(() => {
     const f = () => set((x) => x + 1);
     dinleyiciler.add(f);
+    // oturum kontrolü gibi hızlı cevaplar abonelikten önce gelebilir: arada değişiklik olduysa yeniden çiz
+    if (surum !== gorulen) f();
     return () => dinleyiciler.delete(f);
   }, []);
   return db;
 }
-// başka sekmede (ör. müşteri sayfası) yapılan değişikliği yakala
-window.addEventListener('storage', (e) => {
-  if (e.key === ANAHTAR && e.newValue) {
-    try { db = JSON.parse(e.newValue); haber(); } catch (er) { /* yok say */ }
-  }
-});
 
 // ---------- katalog ----------
 export const katalog = () => (db ? db.katalog.urunler : DEMO_KATALOG);
@@ -519,7 +727,7 @@ function b64Oku(s) {
 export function teklifPaketi(t, d) {
   const k = kullaniciBul(d, t.kullaniciId);
   return {
-    v: 1, id: t.id, d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', hu: (k && k.unvan) || '', ht: (k && k.tel) || '',
+    v: 1, id: t.id, a: t.linkAnahtar || '', d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', hu: (k && k.unvan) || '', ht: (k && k.tel) || '',
     m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama,
     l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0]),
     // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim ve hak ediş müşteriye gitmez.
@@ -545,113 +753,3 @@ export function waLink(tel, metin) {
 }
 
 // ---------- tohum veri ----------
-function tohumla() {
-  const simdi = Date.now();
-  const gunOnce = (g, s, dk) => { const t = new Date(simdi); t.setDate(t.getDate() - g); t.setHours(s, dk, 0, 0); return t.toISOString(); };
-  const saatOnce = (h) => new Date(simdi - h * 3600e3).toISOString();
-  const sonra = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + g); return t.toISOString(); };
-  const kullanicilar = [
-    { id: 'seref', ad: 'Şeref', unvan: 'Yönetici', sube: 'Alsancak', rol: 'yonetici', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: true, maxIskonto: 20 } },
-    { id: 'goztepe', ad: 'Göztepe Mağaza', unvan: 'Mağaza', sube: 'Göztepe', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'karsiyaka', ad: 'Karşıyaka Mağaza', unvan: 'Mağaza', sube: 'Karşıyaka', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'menderes', ad: 'Menderes Mağaza', unvan: 'Mağaza', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'sinan', ad: 'Sinan', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-    { id: 'ozgur', ad: 'Özgür', unvan: 'Plasiyer', sube: 'Menderes', rol: 'satis', tel: '', yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10 } },
-  ];
-  const urunler = DEMO_KATALOG.map((u) => ({ ...u }));
-  const bul = (kod) => urunler.find((u) => u.kod === kod);
-  const T = (no, kid, olusturma, ad, tel, satir, ek, durum, ekstra) => {
-    const k = kullanicilar.find((x) => x.id === kid);
-    const t = {
-      id: no, no, olusturma, kullaniciId: kid, sube: k.sube,
-      musteri: { ad, tel, telNorm: telNorm(tel), adNorm: adNorm(ad) },
-      kalemler: satir.map(([kod, adet, iskonto]) => {
-        const u = bul(kod);
-        return { kod, ad: u.ad, kategori: u.kategori, adet, perakende: u.perakende, ...toptanAl(u, TOPTAN_ORAN), iskonto };
-      }),
-      ekIskonto: ek, durum, gecerlilik: sonra(olusturma, 7), notMusteri: '',
-      gecmis: [{ t: olusturma, olay: durum === 'taslak' ? 'Taslak kaydedildi' : 'Teklif oluşturuldu', kim: k.ad }],
-    };
-    if (durum !== 'taslak' && durum !== 'onay-bekliyor') t.gecmis.push({ t: sonra(olusturma, 0), olay: 'WhatsApp ile gönderildi', kim: k.ad });
-    return Object.assign(t, ekstra || {});
-  };
-  // ay içinden geçmiş teklifler (raporlar için): [no, kullanıcı, kaç gün önce, saat, müşteri, tel, satırlar, ek iskonto, durum]
-  const gecmisTeklifler = [
-    ['TK-0111', 'sinan', 27, 10, 'Hüseyin Aksoy', '0532 000 01 01', [['KG86NAID2N', 1, 5], ['SN23II62KT', 1, 5]], 0, 'onaylandi'],
-    ['TK-0112', 'seref', 26, 11, 'Derya Yalçın', '0532 000 01 02', [['TE657319RW', 1, 5]], 0, 'onaylandi'],
-    ['TK-0113', 'goztepe', 26, 15, 'Okan Tekin', '0532 000 01 03', [['WG64K2Z0TR', 1, 5], ['WQ52K200TR', 1, 5]], 0, 'onaylandi'],
-    ['TK-0114', 'karsiyaka', 25, 12, 'Pınar Güneş', '0532 000 01 04', [['HU717ABA0T', 1, 5], ['EO6C6PP30O', 1, 5], ['LC63KPJ60T', 1, 5]], 0, 'onaylandi'],
-    ['TK-0115', 'ozgur', 24, 16, 'Emre Kılıç', '0532 000 01 05', [['VSM120B', 1, 5]], 0, 'onaylandi'],
-    ['TK-0116', 'menderes', 23, 11, 'Gizem Uçar', '0532 000 01 06', [['KG55NCIE0N', 1, 5]], 0, 'reddedildi'],
-    ['TK-0117', 'sinan', 22, 14, 'Serkan Polat', '0532 000 01 07', [['SET-ANK-S5', 1, 0], ['SN216I00DT', 1, 5]], 0, 'onaylandi'],
-    ['TK-0118', 'seref', 21, 10, 'Burcu Erdem', '0532 000 01 08', [['TQ905R03', 1, 5]], 0, 'onaylandi'],
-    ['TK-0119', 'goztepe', 20, 17, 'Cem Avcı', '0532 000 01 09', [['WG42A2X3TR', 1, 8], ['SN216W00DT', 1, 8]], 0, 'reddedildi'],
-    ['TK-0120', 'karsiyaka', 19, 13, 'Merve Kara', '0532 000 01 10', [['KG76NCXE0N', 1, 5]], 0, 'onaylandi'],
-    ['TK-0121', 'ozgur', 19, 15, 'Tolga Şen', '0532 000 01 11', [['WQ52G201TR', 1, 5], ['WG52A203TR', 1, 5]], 0, 'onaylandi'],
-    ['TK-0122', 'menderes', 18, 12, 'Esra Doğan', '0532 000 01 12', [['TE651209RW', 1, 5]], 0, 'gonderildi'],
-    ['TK-0123', 'sinan', 17, 11, 'Kaan Yurt', '0532 000 01 13', [['HB012FBB1T', 1, 5], ['EO6C2PP30O', 1, 5], ['LC64KPJ20T', 1, 5]], 0, 'onaylandi'],
-    ['TK-0124', 'seref', 16, 16, 'Aslı Ekinci', '0532 000 01 14', [['KG86PFIC0N', 1, 5], ['SN23II62KT', 1, 5], ['WG64K2Z0TR', 1, 5], ['WQ52K200TR', 1, 5]], 2, 'onaylandi'],
-    ['TK-0125', 'goztepe', 15, 10, 'Volkan Çetin', '0532 000 01 15', [['VSX7XTRM', 1, 5]], 0, 'onaylandi'],
-    ['TK-0126', 'karsiyaka', 15, 14, 'Sibel Aktaş', '0532 000 01 16', [['HU717ABV0T', 1, 8], ['EO6C2PP30O', 1, 8], ['LC63KPJ60T', 1, 8]], 0, 'reddedildi'],
-    ['TK-0127', 'ozgur', 14, 12, 'Barış Yıldırım', '0532 000 01 17', [['TP713R19', 1, 5]], 0, 'onaylandi'],
-    ['TK-0128', 'menderes', 14, 16, 'Nur Şimşek', '0532 000 01 18', [['KG55NCWE0N', 1, 5], ['SN216W00DT', 1, 5]], 0, 'onaylandi'],
-    ['TK-0129', 'sinan', 13, 11, 'Onur Özkan', '0532 000 01 19', [['TE655203RW', 1, 8]], 0, 'goruldu'],
-    ['TK-0130', 'seref', 13, 15, 'Ece Bulut', '0532 000 01 20', [['WG52A203TR', 1, 5]], 0, 'reddedildi'],
-  ].map(([no, kid, g, sa, ad, tel, satir, ek_, durum]) => {
-    const t = T(no, kid, gunOnce(g, sa, 10 + (g % 5) * 9), ad, tel, satir, ek_, durum);
-    const k = kullanicilar.find((x) => x.id === kid);
-    if (durum !== 'gonderildi') t.gecmis.push({ t: gunOnce(g - 1, 19, 30), olay: 'Müşteri linki açtı', kim: 'Müşteri' });
-    if (durum === 'onaylandi') t.gecmis.push({ t: gunOnce(g - 2, 11, 5), olay: 'Satış kapandı: müşteri onayladı', kim: k.ad });
-    if (durum === 'reddedildi') t.gecmis.push({ t: gunOnce(g - 3, 12, 40), olay: 'Müşteri almadı', kim: k.ad });
-    return t;
-  });
-  const teklifler = [
-    ...gecmisTeklifler,
-    T('TK-0131', 'seref', gunOnce(12, 11, 20), 'Burak Öztürk', '0532 000 00 66', [['WG64K2Z0TR', 1, 5], ['WQ52K200TR', 1, 5]], 0, 'gonderildi'),
-    T('TK-0132', 'goztepe', gunOnce(8, 15, 5), 'Hakan Şahin', '0532 000 00 55', [['TQ905R03', 1, 8]], 0, 'reddedildi'),
-    T('TK-0133', 'seref', gunOnce(6, 10, 40), 'Elif Arslan', '0532 000 00 33', [['TE657319RW', 1, 5]], 0, 'onaylandi'),
-    T('TK-0134', 'seref', gunOnce(5, 16, 10), 'Can Yıldız', '0532 000 00 44', [['SET-ANK-S5', 1, 0], ['KG76NCXE0N', 1, 5]], 0, 'goruldu'),
-    T('TK-0135', 'karsiyaka', gunOnce(4, 12, 30), 'Zeynep Koç', '0532 000 00 77', [['VSM120HYG', 1, 5]], 0, 'onaylandi'),
-    T('TK-0136', 'menderes', gunOnce(3, 14, 15), 'Ayşe Demir', '0532 000 00 11', [['WG52A203TR', 1, 8], ['WQ52G201TR', 1, 8]], 0, 'goruldu',
-      { notMusteri: 'Eski makinenizi teslimatta ücretsiz alıyoruz.' }),
-    T('TK-0137', 'karsiyaka', gunOnce(2, 11, 0), 'Murat Kaya', '0532 000 00 22', [['KG86NAID2N', 1, 5], ['SN23II62KT', 1, 5]], 0, 'gonderildi'),
-    T('TK-0138', 'goztepe', gunOnce(1, 17, 45), 'Murat Kaya', '0532 000 00 22', [['KG86NAID2N', 1, 8], ['SN23II62KT', 1, 8]], 2, 'gonderildi',
-      { cakisma: { var: true, durum: 'acik', ilgili: ['TK-0137'], gerekce: 'Müşteri Karşıyaka\'nın teklifini gösterdi, pazarlıkla indik.' } }),
-    T('TK-0139', 'menderes', saatOnce(5), 'Selin Aydın', '0532 000 00 88', [['KG55NCWE0N', 1, 5], ['SN216W00DT', 1, 5], ['WG42A2X3TR', 1, 5], ['WQ42A201TR', 1, 5]], 7, 'onay-bekliyor'),
-    T('TK-0140', 'goztepe', saatOnce(2), 'Kemal Arslan', '0532 000 00 99', [['HU717ABA0T', 1, 5], ['EO6C6PP30O', 1, 5], ['LC63KPJ60T', 1, 5]], 0, 'taslak'),
-  ];
-  // geçmişe "görüldü" / "onaylandı" adımları
-  const ek = (id, olay, iso, kim) => teklifler.find((t) => t.id === id).gecmis.push({ t: iso, olay, kim: kim || 'Müşteri' });
-  ek('TK-0133', 'Müşteri linki açtı', gunOnce(6, 13, 2)); ek('TK-0133', 'Müşteri teklifi onayladı', gunOnce(6, 13, 9));
-  ek('TK-0134', 'Müşteri linki açtı', gunOnce(4, 21, 30));
-  ek('TK-0135', 'Müşteri linki açtı', gunOnce(4, 19, 12)); ek('TK-0135', 'Müşteri teklifi onayladı', gunOnce(3, 10, 4));
-  ek('TK-0136', 'Müşteri linki açtı', gunOnce(1, 20, 14));
-  ek('TK-0132', 'Müşteri linki açtı', gunOnce(7, 9, 50)); ek('TK-0132', 'Reddedildi: fiyat yüksek bulundu', gunOnce(5, 12, 0), 'Göztepe Mağaza');
-  ek('TK-0138', 'Çakışma uyarısı: Karşıyaka TK-0137 ile farklı fiyat', gunOnce(1, 17, 45), 'Sistem');
-  ek('TK-0139', 'Yönetici onayına gönderildi (iskonto sınırı aşıldı)', saatOnce(5), 'Sistem');
-  // Kasım kampanyaları teklif tarihine göre uygulanır (fiyat donar: teklif kendi kampanyasıyla saklanır)
-  const kampanyalar = varsayilanKampanyalar();
-  teklifler.forEach((t) => {
-    const kmp = kampanyaHesapla(t.kalemler, kampanyalar, t.olusturma);
-    t.kampanyalar = kmp.uygulanan;
-    t.kampanyaTutar = kmp.toplam;
-    t.cekler = kmp.cekler;
-    t.cekToplam = kmp.cekToplam;
-  });
-  return {
-    surum: SURUM,
-    kampanyalar,
-    oturum: null,
-    sayac: 140,
-    kullanicilar,
-    ayarlar: { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN },
-    katalog: {
-      urunler,
-      surum: { ad: 'Kasım 2026 dinamik liste (demo)', tarih: new Date(simdi).toISOString(), yukleyen: 'Saturday Online', adet: urunler.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Kasım dinamik fiyat listesi · görseller Siemens TR' },
-      gecmis: [],
-      dinamik: { url: '', son: null },
-    },
-    teklifler,
-    demoTuru: true,
-  };
-}
