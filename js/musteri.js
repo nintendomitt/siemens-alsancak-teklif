@@ -1,10 +1,12 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay } from './temel.js?v=16';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=16';
-import { TAKSIT } from './taksit.js?v=16';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=17';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=17';
+import { TAKSIT } from './taksit.js?v=17';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
+// ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)
+const indirimYuzde = (s) => (s.fiyat > 0 ? (s.birim < s.perakende ? Math.round((1 - s.birim / s.perakende) * 100) : 0) : s.iskonto || 0);
 const farkYaz = (f) => '%' + (f * 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // kart programına göre taksit tablosu (dinamik listenin banka oranları, js/taksit.js). Mağazaya bankanın komisyonundan sonra
@@ -42,7 +44,7 @@ function UrunSayfasi({ s, kapat }) {
       <div class="ud-gorsel">${u && u.gorsel && !parcalar.length ? html`<img src=${u.gorsel} alt=${u.ad} />` : html`<${UrunGorsel} u=${u || s} boyut=${200} />`}</div>
       <div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${u ? html`<span class="seri">${u.kategori}</span>` : null}${u && u.seri ? html`<span class="seri">${u.seri}</span>` : null}</div>
-        <div class="mt-fiyat" style="margin-top:12px">${s.iskonto ? html`<s>${tl(s.perakende)}</s>` : null}<b style="font-size:24px">${tl(s.birim)}</b>${s.iskonto ? html`<em>${yuzdeYaz(s.iskonto)} indirim</em>` : null}</div>
+        <div class="mt-fiyat" style="margin-top:12px">${s.birim < s.perakende ? html`<s>${tl(s.perakende)}</s>` : null}<b style="font-size:24px">${tl(s.birim)}</b>${indirimYuzde(s) ? html`<em>${yuzdeYaz(indirimYuzde(s))} indirim</em>` : null}</div>
         ${parcalar.length ? html`<h4>Sette neler var</h4><div style="display:grid;gap:12px">${parcalar.map((p) => html`<div class="urun-hucre" style="align-items:flex-start">
           <${UrunGorsel} u=${p} boyut=${56} /><div><span class="kod">${p.kod}</span><small style="white-space:normal;max-width:none">${p.ad}</small>
           <small style="white-space:normal;max-width:none;margin-top:2px">${(p.ozellik || []).slice(0, 3).map(([a, b]) => `${a}: ${b}`).join(' · ')}</small></div></div>`)}</div>
@@ -56,26 +58,53 @@ function UrunSayfasi({ s, kapat }) {
   <//>`;
 }
 
-export function MusteriTeklif({ paket, onizleme }) {
-  const p = useMemo(() => paketCoz(paket), [paket]);
+// kısa link (#/k/<teklif no>.<anahtar>) teklifi sunucudan okur; eski uzun link (#/t/…) teklifi linkin içinde taşır
+function anahtarAyir(kisa) {
+  const i = (kisa || '').lastIndexOf('.');
+  return i > 0 ? { id: kisa.slice(0, i), anahtar: kisa.slice(i + 1) } : { id: '', anahtar: '' };
+}
+const kabuk = (icerik) => html`<div class="mt"><header class="mt-ust"><div class="mt-ust-ic"><img src="img/logo-acik.png" alt="Siemens Alsancak" /></div></header>
+  <main class="mt-govde"><section class="mt-ozet" style="text-align:center;padding:40px 20px">${icerik}</section></main></div>`;
+
+export function MusteriTeklif({ paket, kisa, onizleme }) {
+  const ka = useMemo(() => anahtarAyir(kisa), [kisa]);
+  const [sunucu, setSunucu] = useState(kisa ? 'yukleniyor' : null);
+  const p = useMemo(() => (kisa ? (sunucu && sunucu !== 'yukleniyor' && sunucu !== 'yok' ? sunucu : null) : paketCoz(paket)), [paket, kisa, sunucu]);
+  const anahtar = kisa ? ka.anahtar : p && p.a;
   const [detay, setDetay] = useState(null);
   const [onay, setOnay] = useState(null);
+  useEffect(() => {
+    if (!kisa) return;
+    let iptal = false;
+    const dene = (n) => musteriPaketAl(ka.id, ka.anahtar)
+      .then((x) => { if (!iptal) setSunucu(x || 'yok'); })
+      .catch(() => { if (iptal) return; if (n > 0) setTimeout(() => dene(n - 1), 1500); else setSunucu('yok'); });
+    dene(2);
+    return () => { iptal = true; };
+  }, [kisa]);
   // müşteri linki açınca sunucuya "gördü" yazılır (giriş gerekmez, linkteki anahtarla); daha önce onayladıysa gösterilir
   useEffect(() => {
     document.title = p ? `Teklifiniz ${p.id} · Siemens Alsancak` : 'Teklif bulunamadı · Siemens Alsancak';
-    if (!p || !p.a) return;
-    musteriOlay(p.id, p.a, onizleme ? 'durum' : 'gordu').then((d) => { if (d === 'onaylandi' && !onizleme) setOnay('tamam'); });
-  }, [paket]);
+    if (!p || !anahtar) return;
+    musteriOlay(p.id, anahtar, onizleme ? 'durum' : 'gordu').then((d) => { if (d === 'onaylandi' && !onizleme) setOnay('tamam'); });
+  }, [p]);
 
+  if (kisa && sunucu === 'yukleniyor') {
+    document.title = 'Teklifiniz · Siemens Alsancak';
+    return kabuk(html`<div class="mt-yukleniyor" role="status"><span class="mt-donen"></span><p class="soluk">Teklifiniz açılıyor…</p></div>`);
+  }
   if (!p) {
-    return html`<div class="mt"><header class="mt-ust"><div class="mt-ust-ic"><img src="img/logo-acik.png" alt="Siemens Alsancak" /></div></header>
-      <main class="mt-govde"><section class="mt-ozet" style="text-align:center;padding:40px 20px"><h2>Teklif bulunamadı</h2>
-      <p class="soluk" style="margin-top:8px">Link eksik kopyalanmış olabilir. Mağazamızdan yeniden isteyebilirsiniz.</p></section></main></div>`;
+    return kabuk(html`<h2>Teklif bulunamadı</h2>
+      <p class="soluk" style="margin-top:8px">${kisa ? 'Link eksik kopyalanmış ya da teklif artık açık değil.' : 'Link eksik kopyalanmış olabilir.'} Mağazamızdan yeniden isteyebilirsiniz.</p>`);
   }
   const d = veri();
   const adim = p.r || 10;
-  const kalemler = p.l.map(([kod, ad, adet, perakende, iskonto]) => ({ kod, ad, adet, perakende, iskonto, u: urunBul(kod) }));
-  const kampanyalar = (p.k || []).map(([ad, tutar, kodlar]) => ({ ad, tutar, kodlar: kodlar || [] }));
+  // maliyet + kâr teklifinde satır fiyatı hazır gelir (iskonto yok); kampanya fiyata dahildir, ayrıca düşülmez
+  const maliyetli = p.fm === 'maliyet';
+  const kalemler = p.l.map(([kod, ad, adet, perakende, iskonto, fiyat]) => (maliyetli && fiyat > 0
+    ? { kod, ad, adet, perakende, iskonto: 0, fiyat, u: urunBul(kod) }
+    : { kod, ad, adet, perakende, iskonto, u: urunBul(kod) }));
+  const kampanyalar = (p.k || []).map(([ad, tutar, kodlar]) => ({ ad, tutar: maliyetli ? 0 : tutar, kodlar: kodlar || [] }));
   const hediyeler = (p.hd || []).map(([ad, kod]) => ({ ad, kod, u: urunBul(kod) }));
   const kmpKodlar = new Set(kampanyalar.flatMap((x) => x.kodlar));
   // hediye çeki: fiyattan düşülmez, müşteriye ayrıca verilir
@@ -86,13 +115,13 @@ export function MusteriTeklif({ paket, onizleme }) {
   const cekAd = cekler.length ? cekler[0].ad : '';
   // teklifi hazırlayan: ortak mağaza hesabında yalnız şube yazar
   const kisi = p.h && p.hu !== 'Mağaza' ? p.h : '';
-  const h = hesapla(kalemler, p.e, adim, kampanyalar.reduce((a, x) => a + x.tutar, 0));
+  const h = hesapla(kalemler, maliyetli ? 0 : p.e, adim, kampanyalar.reduce((a, x) => a + x.tutar, 0), maliyetli);
   const kalan = kalanGun(p.g);
   const gecti = kalan < 0;
   const tel = (d && d.ayarlar.merkezTel) || '0850 307 02 57';
   const telLink = 'tel:' + tel.replace(/\s/g, '');
   const onayla = () => {
-    if (!onizleme && p.a) musteriOlay(p.id, p.a, 'onay'); // sunucuya "onayladı" yazılır, mağaza görür
+    if (!onizleme && anahtar) musteriOlay(p.id, anahtar, 'onay'); // sunucuya "onayladı" yazılır, mağaza görür
     setOnay('yeni');
   };
   return html`<div class="mt">
@@ -119,15 +148,18 @@ export function MusteriTeklif({ paket, onizleme }) {
             <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.kod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
             <h3>${s.u ? s.u.ad : s.ad}</h3>
             ${s.u && s.u.kategori === 'Set' ? html`<p class="mt-set">${(s.u.parcalar || []).length} parçalı set${s.u.setAvantaj ? ` · set avantajı ${tl(s.u.setAvantaj)}` : ''}</p>` : null}
-            <div class="mt-fiyat">${s.iskonto ? html`<s>${tl(s.perakende)}</s>` : null}<b>${tl(s.birim)}</b>${s.iskonto ? html`<em>${yuzdeYaz(s.iskonto)} indirim</em>` : null}</div>
+            ${maliyetli && s.birim < s.perakende ? html`<small class="mt-liste">Liste fiyatı <s>${tl(s.perakende)}</s></small>` : null}
+            <div class="mt-fiyat">${!maliyetli && s.birim < s.perakende ? html`<s>${tl(s.perakende)}</s>` : null}<b>${tl(s.birim)}</b>${indirimYuzde(s) ? html`<em>${yuzdeYaz(indirimYuzde(s))} indirim</em>` : null}</div>
             ${s.adet > 1 ? html`<div class="mt-adet">${s.adet} adet · toplam <b>${tl(s.toplam)}</b></div>` : null}
           </div>
         </article>`)}</div>
       </section>
       <section class="mt-ozet">
         <div class="oz-satir"><span>Liste fiyatı toplamı</span><b>${tl(h.liste)}</b></div>
-        ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>Ürün indirimleri</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
-        ${kampanyalar.map((x) => html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad}</span><b>−${tl(x.tutar)}</b></div>`)}
+        ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>${maliyetli ? 'Size özel indirim' : 'Ürün indirimleri'}</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
+        ${kampanyalar.map((x) => (maliyetli
+          ? html`<div class="oz-satir"><span>Kampanya: ${x.ad}</span><b class="yesil">Fiyata dahil</b></div>`
+          : html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad}</span><b>−${tl(x.tutar)}</b></div>`))}
         ${p.e ? html`<div class="oz-satir eksi"><span>Size özel ek indirim (${yuzdeSayi(p.e)})</span><b>−${tl(h.ekTutar)}</b></div>` : null}
         ${hediyeler.map((x) => html`<div class="oz-satir"><span>Hediye: ${x.u ? x.u.ad : x.kod}</span><b class="yesil">Hediye</b></div>`)}
         ${cekToplam ? html`<div class="oz-satir oz-cek-satir"><span>${cekAd} (ayrıca verilir)</span><b>+${tl(cekToplam)}</b></div>` : null}

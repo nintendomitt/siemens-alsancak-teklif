@@ -631,7 +631,7 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
 .mt-no { text-align: right; }
 .mt-no small { display: block; font-size: 11px; color: var(--faint); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
 .mt-no b { font-size: 15px; }
-.mt-govde { max-width: 760px; margin: 0 auto; padding: 16px 16px 8px; display: grid; gap: 14px; }
+.mt-govde { max-width: 760px; margin: 0 auto; padding: 16px 16px 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .mt-hero {
   background: var(--ink); color: #fff; border-radius: 20px; padding: 22px 22px 20px; position: relative; overflow: hidden;
   background-image: radial-gradient(90% 90% at 100% 0%, rgba(20,138,136,.6), transparent 60%), radial-gradient(60% 80% at 0% 100%, rgba(20,138,136,.22), transparent 60%);
@@ -922,4 +922,23 @@ form.giris-kart .btn { margin-top: 6px; }
 .taksit-tablo tr.farksiz td:first-child { border-left: 2.5px solid var(--teal); border-radius: 10px 0 0 10px; }
 .taksit-tablo tr.farksiz td:last-child { border-right: 2.5px solid var(--teal); border-radius: 0 10px 10px 0; }
 .taksit-not { font-size: 12px; color: var(--muted); margin: 8px 4px 0; line-height: 1.45; }
-@media (max-width: 420px) { .taksit-tablo { font-size: 13px; } .taksit-tablo th, .taksit-tablo td { padding: 8px 6px; } }
+@media (max-width: 420px) { .taksit-tablo { font-size: 13px; } .taksit-tablo th, .taksit-tablo td { padding: 8px 4px; } .taksit-kap { padding: 6px 3px; } }
+
+/* maliyet + kâr fiyatlaması (Aralık 2026) */
+.isk.kar { border-color: #BFE3E2; background: var(--teal-50); }
+.isk.kar b { color: var(--teal-700, #0F6F6D); }
+.isk.kar input { background: transparent; }
+.toplu-isk .isk { margin-left: 2px; }
+.fiyat-yontem { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+.kalem-fiyatlar .kmp-pay b { color: #9A4D00; }
+.oz-satir.arti b { color: var(--teal-700, #0F6F6D); }
+.oz-satir.arti.kirmizi b { color: var(--red); }
+.oz-satir span small { font-size: 11.5px; margin-left: 4px; }
+.oz-satir b.yesil { color: var(--green); font-weight: 700; }
+.mt-liste { display: block; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.mt-liste s { color: var(--faint); margin-left: 2px; }
+.mt-liste + .mt-fiyat { margin-top: 2px; }
+.mt-yukleniyor { display: grid; justify-items: center; gap: 14px; padding: 10px 0; }
+.mt-donen { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--teal, #148A88); animation: mt-don .8s linear infinite; }
+@keyframes mt-don { to { transform: rotate(360deg); } }
+@media (max-width: 640px) { .fiyat-yontem { flex-basis: 100%; margin-left: 0; } }

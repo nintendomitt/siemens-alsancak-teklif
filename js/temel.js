@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=16';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=16';
+import { DEMO_KATALOG } from './katalog.js?v=17';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=17';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -80,52 +80,90 @@ export function toptanNedenYaz(n) {
   if (b.includes('PHASE')) return 'Phase-out';
   return t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1).toLocaleLowerCase('tr-TR');
 }
-// ürünün teklife girecek toptanı: { toptan, toptanTahmini, toptanNeden? }
+// ürünün teklife girecek toptanı ve maliyeti: { toptan, maliyet, toptanTahmini, toptanNeden? }
+// Maliyet = toptan − montaj fiyat farkı + lojistik (veritabanından, yalnız yetkiliye); toptanı olmayan üründe ikisi de tahmindir.
 export function toptanAl(u, oran) {
-  if (u && u.toptan > 0 && !u.toptanYok) return { toptan: u.toptan, toptanTahmini: false };
+  if (u && u.toptan > 0 && !u.toptanYok) return { toptan: u.toptan, maliyet: u.maliyet > 0 ? u.maliyet : u.toptan, toptanTahmini: false };
   const o = oran > 0 ? oran : toptanOrani();
-  return { toptan: Math.round(((u && u.perakende) || 0) * o), toptanTahmini: true, toptanNeden: toptanNedenYaz(u && u.toptanYok) };
+  const t = Math.round(((u && u.perakende) || 0) * o);
+  return { toptan: t, maliyet: t, toptanTahmini: true, toptanNeden: toptanNedenYaz(u && u.toptanYok) };
 }
+// kâr ve fiyat hesabının tabanı: teklif anındaki maliyet; yoksa (eski teklif) toptan
+export const maliyetAl = (k) => (k.maliyet > 0 ? k.maliyet : (k.toptan || 0));
 
 // ---------- hesap ----------
 export function yuvarla(x, adim) {
   adim = adim || 1;
   return Math.floor((x + 1e-6) / adim) * adim;
 }
+// satırın birim satış fiyatı: maliyet + kâr teklifinde kayıtlı fiyat, perakende teklifinde perakende − iskonto
 export function birimNet(kalem, adim) {
+  if (kalem.fiyat > 0) return kalem.fiyat;
   const i = kalem.iskonto || 0;
   if (!i) return kalem.perakende;
   return yuvarla(kalem.perakende * (1 - i / 100), adim);
 }
-// kampanya: BSH'nin bayiye ödediği hak ediş (TL) satır iskontolarından sonra düşülür, ek iskonto en son uygulanır.
-// Hak ediş bayiye geri döndüğü için kâra eklenir.
-export function hesapla(kalemler, ekIskonto, adim, kampanya = 0) {
-  let liste = 0, ara = 0, toptan = 0, tahmini = 0;
+// Perakende teklifi: kampanya (BSH'nin bayiye ödediği hak ediş, TL) satır iskontolarından sonra düşülür, ek iskonto en son uygulanır.
+// Maliyet + kâr teklifi (maliyette): hak ediş satır fiyatına zaten yansıdı (fiyatla), toplamdan bir daha düşülmez.
+// İkisinde de hak ediş bayiye geri döndüğü için gelire ve kâra eklenir. Kâr maliyete göre (eski tekliflerde toptana göre).
+export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = false) {
+  let liste = 0, ara = 0, toptan = 0, maliyet = 0, tahmini = 0;
   const satirlar = kalemler.map((k) => {
     const birim = birimNet(k, adim);
     const toplam = birim * k.adet;
     liste += k.perakende * k.adet;
     ara += toplam;
     toptan += (k.toptan || 0) * k.adet;
+    maliyet += maliyetAl(k) * k.adet;
     if (k.toptanTahmini) tahmini++;
     return { ...k, birim, toplam };
   });
-  kampanya = Math.min(kampanya || 0, ara);
-  const kampanyali = ara - kampanya;
+  kampanya = maliyette ? (kampanya || 0) : Math.min(kampanya || 0, ara);
+  const kampanyali = maliyette ? ara : ara - kampanya;
   const genel = ekIskonto ? yuvarla(kampanyali * (1 - ekIskonto / 100), adim) : kampanyali;
   const gelir = genel + kampanya;
   return {
-    satirlar, liste, ara, kampanya, kampanyali, genel, toptan, tahmini,
+    satirlar, liste, ara, kampanya, kampanyali, genel, toptan, maliyet, tahmini, maliyette,
     satirIndirim: liste - ara,
     ekTutar: kampanyali - genel,
     indirim: liste - genel,
     indirimOran: liste ? (liste - genel) / liste : 0,
-    kar: gelir - toptan,
-    karOran: gelir ? (gelir - toptan) / gelir : 0,
+    kar: gelir - maliyet,
+    karOran: gelir ? (gelir - maliyet) / gelir : 0,
+    // maliyet + kâr teklifinde kâr oranı, hak ediş düşülmüş maliyetin üstüne konan yüzde
+    karUstu: maliyet - kampanya > 0 ? (gelir - maliyet) / (maliyet - kampanya) : 0,
   };
 }
-// kampanya indiriminin bir ürüne düşen payı (adet başına), fiyatıyla orantılı
+export const maliyetModu = (t) => !!t && t.fiyatModu === 'maliyet';
+export const teklifHesap = (t, adim) => hesapla(t.kalemler, t.ekIskonto, adim, t.kampanyaTutar || 0, maliyetModu(t));
+// Maliyet + kâr: her kampanyanın hak edişi kampanyadaki ürünlere maliyetleriyle orantılı dağıtılır (kod → toplam TL).
+export function hakedisPaylari(kalemler, uygulanan) {
+  const bul = new Map(kalemler.map((x) => [x.kod, x]));
+  const m = (kod) => (bul.has(kod) ? maliyetAl(bul.get(kod)) : 0);
+  const pay = {};
+  for (const k of uygulanan || []) {
+    const kodlar = (k.kodlar || []).filter((c) => bul.has(c));
+    if (!(k.hakedis > 0) || !kodlar.length) continue;
+    const toplam = kodlar.reduce((a, c) => a + m(c), 0);
+    for (const c of kodlar) pay[c] = (pay[c] || 0) + (toplam > 0 ? k.hakedis * m(c) / toplam : k.hakedis / kodlar.length);
+  }
+  return pay;
+}
+// satır fiyatı = (maliyet − adet başına hak ediş payı) × (1 + kâr), aşağı yuvarlanır. Satır iskontosu yoktur.
+export function fiyatla(kalemler, uygulanan, adim) {
+  const pay = hakedisPaylari(kalemler, uygulanan);
+  return kalemler.map((x) => {
+    const hakedisPay = (pay[x.kod] || 0) / (x.adet || 1);
+    const taban = Math.max(0, maliyetAl(x) - hakedisPay);
+    const fiyat = maliyetAl(x) > 0 ? yuvarla(taban * (1 + (x.kar || 0) / 100), adim) : x.perakende; // maliyeti hiç yoksa liste fiyatı
+    return { ...x, iskonto: 0, hakedisPay, taban, fiyat: Math.max(adim || 1, fiyat) };
+  });
+}
+// istenen birim fiyata en yakın (altına düşmeyen) kâr yüzdesi: başka şubenin fiyatına eşitlemek için
+export const karBul = (taban, hedef) => (taban > 0 ? Math.max(0, Math.ceil((hedef / taban - 1) * 10000 - 1e-6) / 100) : 0);
+// kampanya indiriminin bir ürüne düşen payı (adet başına), fiyatıyla orantılı. Maliyet + kâr teklifinde fiyata zaten yansıdı.
 export function kampanyaPayi(teklif, kod, adim) {
+  if (maliyetModu(teklif)) return 0;
   const kalem = teklif.kalemler.find((y) => y.kod === kod);
   if (!kalem) return 0;
   let pay = 0;
@@ -147,7 +185,10 @@ export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0)
 // değişiklikleri 30 saniyede bir ve sekmeye dönüldüğünde çekilir. Müşterinin adı ve telefonu ayrı tabloda durur;
 // başka şubenin müşterisi tarayıcıya hiç gelmez (veritabanı kuralları, supabase/kurulum.sql).
 const SURUM = 8;
-const VARSAYILAN_AYAR = { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN };
+// fiyatModu: 'maliyet' = teklif fiyatı maliyet + kâr (Şeref, 1 Ara 2026); 'perakende' = perakende − iskonto (eski yöntem).
+// varsayilanKar: yeni teklifte satırların kâr yüzdesi; enDusukKar: altındaki teklif yönetici onayına gider (0: onay yok).
+const VARSAYILAN_AYAR = { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN,
+  fiyatModu: 'maliyet', varsayilanKar: 5, enDusukKar: 0 };
 let sb = null;
 let db = null;
 let anlik = null;          // sunucudaki son bilinen hal; fark bu hale göre bulunur
@@ -184,32 +225,45 @@ const profilKullanici = (p) => ({
   pasif: !!p.pasif, onayli: !!p.onayli, yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10, ...(p.yetki || {}) },
 });
 const profilSatir = (u) => ({ ad: u.ad, unvan: u.unvan, sube: u.sube, tel: u.tel || '', pasif: !!u.pasif, onayli: !!u.onayli, yetki: u.yetki });
+// teklif anındaki toptan ve maliyeti kaleme işler (veritabanının yazdığı değer gerçektir: kalem başka biri eklerken tahmini
+// işaretlendiyse de düzelir). Maliyeti kaydedilmemiş eski teklifte maliyet yoktur; kâr toptana göre hesaplanır.
+const toptanIsle = (x, tm, mm) => (tm && tm[x.kod] > 0
+  ? { ...x, toptan: tm[x.kod], maliyet: mm && mm[x.kod] > 0 ? mm[x.kod] : undefined, toptanTahmini: false, toptanNeden: undefined }
+  : { ...x, toptan: undefined, maliyet: undefined });
 function teklifKur(r, m, tp) {
   const veri = r.veri || {};
-  const tm = tp && tp.kalemler; // teklif anındaki toptan: yalnız toptan yetkilisine gelir
   return {
     ...veri, id: r.id, no: r.id, sube: r.sube, kullaniciId: r.kullanici_id, durum: r.durum, olusturma: r.olusturma,
-    // veritabanının yazdığı toptan gerçektir (fiyat_toptan'dan): kalem başka biri eklerken tahmini işaretlendiyse de düzelir
-    kalemler: (veri.kalemler || []).map((x) => (tm && tm[x.kod] > 0 ? { ...x, toptan: tm[x.kod], toptanTahmini: false } : { ...x, toptan: undefined })),
+    // teklif anındaki toptan ve maliyet yalnız toptan yetkilisine gelir (teklif_toptan)
+    kalemler: (veri.kalemler || []).map((x) => toptanIsle(x, tp && tp.kalemler, tp && tp.maliyetler)),
     musteri: m ? { ad: m.ad, tel: m.tel, telNorm: m.tel_norm, adNorm: m.ad_norm } : { ad: '', tel: '', telNorm: '', adNorm: '', gizli: true },
     linkAnahtar: m ? m.link_anahtar : null,
   };
 }
 function teklifSatir(t) {
   const { id, no, sube, kullaniciId, durum, olusturma, musteri, linkAnahtar, ...veri } = t;
-  // toptan teklif satırına yazılmaz (şubeler birbirinin teklifini görür): teklif_toptan tablosunda, yalnız toptan yetkilisi okur
-  if (Array.isArray(veri.kalemler)) veri.kalemler = veri.kalemler.map(({ toptan, ...x }) => x);
+  // toptan ve maliyet teklif satırına yazılmaz (şubeler birbirinin teklifini görür): teklif_toptan tablosunda, yalnız toptan yetkilisi okur
+  if (Array.isArray(veri.kalemler)) veri.kalemler = veri.kalemler.map(({ toptan, maliyet, hakedisPay, taban, ...x }) => x);
   return { id, sube, kullanici_id: kullaniciId, durum, olusturma, veri };
 }
 // teklif toptanını veritabanı yazar (kayıt anında, tetikleyiciyle); tarayıcı yalnız okur. Bellekteki hali yeniden kurmak için:
-const toptanSatir = (t) => ({ teklif_id: t.id, sube: t.sube, kalemler: Object.fromEntries((t.kalemler || []).filter((x) => x.toptan > 0 && !x.toptanTahmini).map((x) => [x.kod, x.toptan])) });
+const toptanSatir = (t) => {
+  const ks = (t.kalemler || []).filter((x) => x.toptan > 0 && !x.toptanTahmini);
+  return { teklif_id: t.id, sube: t.sube, kalemler: Object.fromEntries(ks.map((x) => [x.kod, x.toptan])), maliyetler: Object.fromEntries(ks.filter((x) => x.maliyet > 0).map((x) => [x.kod, x.maliyet])) };
+};
 // veritabanındaki kuralla aynı: yönetici ya da "Toptan fiyatı ve kârı görsün" açık
 const toptanYetkili = (p) => !!p && (p.rol === 'yonetici' || !!(p.yetki && p.yetki.toptanGor === true));
 // gerçek toptan (fiyat_toptan) yalnız yetkiliye gelir; gelmezse listede toptan yoktur, perakende × oranla tahmin edilir
+// maliyet = toptan − montaj fiyat farkı + lojistik (kuruşlu)
 function fiyatToptanUygula(d, satirlar) {
   if (!satirlar.length) return;
-  const m = new Map(satirlar.map((r) => [r.kod, r.toptan]));
-  for (const u of d.katalog.urunler) { const v = m.get(u.kod); u.toptan = v > 0 ? v : null; }
+  const m = new Map(satirlar.map((r) => [r.kod, r]));
+  for (const u of d.katalog.urunler) {
+    const r = m.get(u.kod);
+    const t = r ? Number(r.toptan) : 0;
+    u.toptan = t > 0 ? t : null;
+    u.maliyet = t > 0 ? Math.round((t - Number(r.montaj_ff || 0) + Number(r.lojistik || 0)) * 100) / 100 : null;
+  }
   d.katalog.toptanOrnek = false;
 }
 // teklif toptanı kaydı olmayan kalemler (eski teklif ya da toptan yetkisi olmayan birinin eklediği ürün): güncel listeden
@@ -235,7 +289,13 @@ function anlikAl(d) {
     kampanyalar: JSON.stringify(d.kampanyalar),
   };
 }
-const yeniAnahtar = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/-/g, '');
+// müşteri linkinin anahtarı: 12 harf/rakam (62^12 ≈ 3·10^21 olasılık, tahmin edilemez; link kısa kalır)
+const ALFABE = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+function yeniAnahtar() {
+  let s = '';
+  while (s.length < 12) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && s.length < 12) s += ALFABE[b % 62];
+  return s;
+}
 const enGec = (satirlar, once) => satirlar.reduce((a, r) => (!a || r.guncelleme > a ? r.guncelleme : a), once || null);
 // aynı anda kaydedilen iki işlemden geç biteni kaçmasın: değişiklikler 10 sn geriden istenir (tekrar gelen satır aynen yazılır)
 const geriden = (s) => { const z = Date.parse(s); return Number.isNaN(z) ? s : new Date(z - 10000).toISOString(); };
@@ -262,7 +322,7 @@ async function veriCek(uid) {
     hepsiniCek(() => sb.from('ayar').select('*')),
     hepsiniCek(() => sb.from('teklif').select('*').order('olusturma')),
     hepsiniCek(() => sb.from('teklif_musteri').select('*')),
-    hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan').order('kod')),
+    hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan,montaj_ff,lojistik').order('kod')),
     hepsiniCek(() => sb.from('teklif_toptan').select('*')),
   ]);
   const d = bosDb();
@@ -313,7 +373,7 @@ async function deltaCek() {
   }
   for (const [id, tp] of tpm) { // yalnız teklif toptanı değişenler
     const i = idx.get(id);
-    if (i != null) db.teklifler[i] = { ...db.teklifler[i], kalemler: (db.teklifler[i].kalemler || []).map((x) => (tp.kalemler && tp.kalemler[x.kod] > 0 ? { ...x, toptan: tp.kalemler[x.kod], toptanTahmini: false } : x)) };
+    if (i != null) db.teklifler[i] = { ...db.teklifler[i], kalemler: (db.teklifler[i].kalemler || []).map((x) => (tp.kalemler && tp.kalemler[x.kod] > 0 ? toptanIsle(x, tp.kalemler, tp.maliyetler) : x)) };
   }
   if (toptanYetkili(ben)) toptanTamamla(db);
   sonTeklif = enGec(tk, sonTeklif); sonMusteri = enGec(ms, sonMusteri); sonToptan = enGec(tt, sonToptan);
@@ -548,7 +608,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   const esikTutari = (k) => kalemler.reduce((a, x) => {
     const kat = k.esik.kategoriler || [];
     const u = urunBul(x.kod) || { kategori: x.kategori };
-    return kat.length && !kat.includes(u.kategori) ? a : a + (x.perakende || 0) * (1 - (x.iskonto || 0) / 100) * x.adet;
+    return kat.length && !kat.includes(u.kategori) ? a : a + (x.fiyat > 0 ? x.fiyat : (x.perakende || 0) * (1 - (x.iskonto || 0) / 100)) * x.adet;
   }, 0);
   const esikTamam = (k) => !k.esik || !k.esik.tutar || esikTutari(k) >= k.esik.tutar;
   const aktif = (kampanyalar || []).filter((k) => kampanyaDurumu(k, iso) === 'aktif' && (k.slotlar || []).length && esikTamam(k));
@@ -778,17 +838,26 @@ export function teklifPaketi(t, d) {
   const k = kullaniciBul(d, t.kullaniciId);
   return {
     v: 1, id: t.id, a: t.linkAnahtar || '', d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', hu: (k && k.unvan) || '', ht: (k && k.tel) || '',
-    m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama,
-    l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0]),
-    // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim ve hak ediş müşteriye gitmez.
-    k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, x.hakedis, x.kodlar]),
+    m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama, fm: t.fiyatModu || 'perakende',
+    l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0, x.fiyat]),
+    // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim müşteriye gitmez;
+    // maliyet + kâr teklifinde hak ediş fiyata yansıdığı için tutar 0 (sunucudaki musteri_paket ile aynı)
+    k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, maliyetModu(t) ? 0 : x.hakedis, x.kodlar]),
     hd: (t.kampanyalar || []).filter((x) => x.tur === 'hediye' && x.hediyeKod).map((x) => [x.ad, x.hediyeKod]),
     c: (t.cekler || []).map((x) => [x.kod, x.tutar, x.musteriAd || 'Hediye çeki']),
   };
 }
+// kısa link: #/k/<teklif no>.<anahtar>; müşteri sayfası teklifi sunucudan okur (musteri_paket). Eski uzun linkler (#/t/…) çalışmaya devam eder.
 export function musteriLinki(t, d, onizleme) {
-  const p = b64Yaz(JSON.stringify(teklifPaketi(t, d)));
-  return location.origin + location.pathname + '#/t/' + p + (onizleme ? '?onizleme' : '');
+  const kok = location.origin + location.pathname;
+  if (!t.linkAnahtar) return kok + '#/t/' + b64Yaz(JSON.stringify(teklifPaketi(t, d))) + (onizleme ? '?onizleme' : '');
+  return kok + '#/k/' + t.id + '.' + t.linkAnahtar + (onizleme ? '?onizleme' : '');
+}
+export async function musteriPaketAl(id, anahtar) {
+  if (!sb || !id || !anahtar) return null;
+  const { data, error } = await sb.rpc('musteri_paket', { p_id: id, p_anahtar: anahtar });
+  if (error) throw new Error(error.message);
+  return data && data.v === 1 && Array.isArray(data.l) ? data : null;
 }
 export function paketCoz(p) {
   try {

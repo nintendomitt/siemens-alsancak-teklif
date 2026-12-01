@@ -1,6 +1,6 @@
 // Ortak arayüz parçaları
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=16';
+import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=17';
 
 const IKON = {
   ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -142,7 +142,7 @@ export function Adet({ deger, degis }) {
   </div>`;
 }
 const isFmt = (x) => String(Math.round((x || 0) * 100) / 100).replace('.', ',');
-export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60 }) {
+export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60, ad = 'İskonto' }) {
   const [metin, setMetin] = useState(isFmt(deger));
   const ref = useRef(null);
   useEffect(() => {
@@ -156,9 +156,9 @@ export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60 }) {
     if (!isNaN(n)) degis(Math.max(0, Math.min(enFazla, n)));
     else if (v === '') degis(0);
   };
-  return html`<label class=${'isk' + (kucuk ? ' kucuk' : '')} title="İskonto oranı">
+  return html`<label class=${'isk' + (kucuk ? ' kucuk' : '') + (ad !== 'İskonto' ? ' kar' : '')} title=${ad + ' oranı'}>
     <b>%</b><input ref=${ref} inputmode="decimal" value=${metin} onInput=${yaz} onFocus=${(e) => e.target.select()}
-      onBlur=${() => setMetin(isFmt(deger))} aria-label="İskonto yüzdesi" />
+      onBlur=${() => setMetin(isFmt(deger))} aria-label=${ad + ' yüzdesi'} />
   </label>`;
 }
 export function Bos({ ikon = 'liste', baslik, metin, children }) {

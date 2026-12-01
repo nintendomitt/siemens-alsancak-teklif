@@ -12,6 +12,9 @@
 --  * İlk kurulum: Supabase panelinden açılan hello+seref@saturdayonline.co hesabı yönetici olur (yalnız henüz yönetici yokken).
 --  * Gerçek bayi toptanı yalnız burada durur (fiyat_toptan: aylık liste, teklif_toptan: teklif anındaki toptan); yalnız yönetici ve
 --    "Toptan fiyatı ve kârı görsün" yetkisi olan okur. Sitenin herkese açık dosyalarına toptan konmaz.
+--  * Maliyet = toptan − montaj fiyat farkı + lojistik hizmet bedeli (dinamik listenin ÜRÜN FİYAT DETAY sayfası). Teklif fiyatı
+--    maliyetten kurulur: (maliyet − kampanya hak edişi) × (1 + kâr). Teklif anındaki maliyet teklif_toptan.maliyetler'de durur.
+--  * Kısa müşteri linki (#/k/<teklif>.<anahtar>): müşteri sayfası teklifi musteri_paket ile okur; toptan, maliyet ve kâr dönmez.
 
 -- 1. kullanıcı profili ve davet ------------------------------------------------------------------
 create extension if not exists pgcrypto with schema extensions;  -- şifre verme için (Supabase'de zaten kurulu)
@@ -318,21 +321,30 @@ language sql stable security definer set search_path = public as $$
                      from public.profil where id = auth.uid() and onayli and not pasif), false)
 $$;
 
--- ürün toptanları: her ay dinamik listeden yüklenir (Saturday, SQL Editor)
+-- ürün toptanları: her ay dinamik listeden yüklenir (Saturday, SQL Editor). Tutarlar KDV dahil, kuruşlu.
+-- maliyet = toptan − montaj_ff (montaj fiyat farkı, bayiye döner) + lojistik (lojistik hizmet bedeli)
 create table if not exists public.fiyat_toptan (
   kod text primary key,
-  toptan integer not null check (toptan > 0),
+  toptan numeric(12,2) not null check (toptan > 0),
+  montaj_ff numeric(12,2) not null default 0,
+  lojistik numeric(12,2) not null default 0,
   guncelleme timestamptz not null default now()
 );
+-- Aralık 2026 öncesi kurulumu günceller (toptan tam sayıydı, montaj farkı ve lojistik yoktu)
+alter table public.fiyat_toptan alter column toptan type numeric(12,2);
+alter table public.fiyat_toptan add column if not exists montaj_ff numeric(12,2) not null default 0;
+alter table public.fiyat_toptan add column if not exists lojistik numeric(12,2) not null default 0;
 
--- teklifin hazırlandığı andaki toptan: {"ÜRÜN KODU": toptan}. Teklif satırına toptan yazılmaz; bu tabloyu yalnız
--- veritabanı yazar (teklif kaydedilince, aşağıdaki tetikleyici), kullanıcı yazamaz.
+-- teklifin hazırlandığı andaki toptan ve maliyet: {"ÜRÜN KODU": tutar}. Teklif satırına toptan ve maliyet yazılmaz; bu tabloyu
+-- yalnız veritabanı yazar (teklif kaydedilince, aşağıdaki tetikleyici), kullanıcı yazamaz.
 create table if not exists public.teklif_toptan (
   teklif_id text primary key references public.teklif (id) on delete cascade,
   sube text not null,
   kalemler jsonb not null default '{}'::jsonb,
+  maliyetler jsonb not null default '{}'::jsonb,
   guncelleme timestamptz not null default now()
 );
+alter table public.teklif_toptan add column if not exists maliyetler jsonb not null default '{}'::jsonb;
 create index if not exists teklif_toptan_guncelleme on public.teklif_toptan (guncelleme);
 drop trigger if exists toptan_guncelleme on public.teklif_toptan;
 create trigger toptan_guncelleme before update on public.teklif_toptan for each row execute function public.guncelleme_zamani();
@@ -352,22 +364,28 @@ drop policy if exists teklif_toptan_sil on public.teklif_toptan;
 create policy teklif_toptan_oku on public.teklif_toptan for select to authenticated
   using (public.toptan_gorur() and (public.tumunu_gorur() or sube = public.benim_subem()));
 
--- teklif kaydedilince (yeni ya da ürünleri değişince) o anki toptan yazılır. Önceki değerler korunur: teklifin
--- toptanı sonradan fiyat listesi değişse de değişmez, yeni eklenen ürün o günün toptanıyla eklenir.
+-- teklif kaydedilince (yeni ya da ürünleri değişince) o anki toptan ve maliyet yazılır. Önceki değerler korunur: teklifin
+-- toptanı ve maliyeti sonradan fiyat listesi değişse de değişmez, yeni eklenen ürün o günün değerleriyle eklenir.
 create or replace function public.teklif_toptan_kaydet() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
-  eski jsonb;
-  simdiki jsonb;
+  eski_t jsonb;
+  eski_m jsonb;
+  simdi_t jsonb;
+  simdi_m jsonb;
 begin
-  select kalemler into eski from public.teklif_toptan where teklif_id = new.id;
-  select coalesce(jsonb_object_agg(f.kod, f.toptan), '{}'::jsonb) into simdiki
+  select kalemler, maliyetler into eski_t, eski_m from public.teklif_toptan where teklif_id = new.id;
+  select coalesce(jsonb_object_agg(f.kod, f.toptan), '{}'::jsonb),
+         coalesce(jsonb_object_agg(f.kod, f.toptan - f.montaj_ff + f.lojistik), '{}'::jsonb)
+    into simdi_t, simdi_m
     from (select distinct k ->> 'kod' as kod from jsonb_array_elements(coalesce(new.veri -> 'kalemler', '[]'::jsonb)) k) x
     join public.fiyat_toptan f on f.kod = x.kod;
-  insert into public.teklif_toptan (teklif_id, sube, kalemler)
-    values (new.id, new.sube, simdiki || coalesce(eski, '{}'::jsonb))
-    on conflict (teklif_id) do update set sube = excluded.sube, kalemler = excluded.kalemler
-    where public.teklif_toptan.kalemler is distinct from excluded.kalemler or public.teklif_toptan.sube is distinct from excluded.sube;
+  insert into public.teklif_toptan (teklif_id, sube, kalemler, maliyetler)
+    values (new.id, new.sube, simdi_t || coalesce(eski_t, '{}'::jsonb), simdi_m || coalesce(eski_m, '{}'::jsonb))
+    on conflict (teklif_id) do update set sube = excluded.sube, kalemler = excluded.kalemler, maliyetler = excluded.maliyetler
+    where public.teklif_toptan.kalemler is distinct from excluded.kalemler
+       or public.teklif_toptan.maliyetler is distinct from excluded.maliyetler
+       or public.teklif_toptan.sube is distinct from excluded.sube;
   return new;
 end $$;
 drop trigger if exists teklif_toptan_kaydet on public.teklif;
@@ -379,3 +397,36 @@ grant select on public.teklif_toptan to authenticated;
 revoke insert, update, delete, truncate on public.teklif_toptan from authenticated;
 revoke all on function public.teklif_toptan_kaydet() from public, anon, authenticated;
 revoke all on public.fiyat_toptan, public.teklif_toptan from anon;
+
+-- 8. kısa müşteri linki ---------------------------------------------------------------------------
+-- #/k/<teklif no>.<anahtar>: müşteri sayfası teklifi buradan okur (giriş gerekmez, anahtar doğruysa). Taslak ve onay bekleyen
+-- teklif açılmaz. Toptan, maliyet ve kâr dönmez. Maliyet + kâr fiyatlı teklifte kampanyanın hak edişi fiyata zaten yansıdığı
+-- için tutarı dönmez (0): müşteri ürünün kampanyalı olduğunu görür.
+create or replace function public.musteri_paket(p_id text, p_anahtar text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'v', 1, 'id', t.id, 'd', t.olusturma, 'g', t.veri -> 'gecerlilik', 's', t.sube,
+    'h', coalesce(nullif(p.ad, ''), p.kullanici, ''), 'hu', coalesce(p.unvan, ''), 'ht', coalesce(p.tel, ''), 'm', m.ad,
+    'e', coalesce(t.veri -> 'ekIskonto', '0'::jsonb), 'n', coalesce(t.veri ->> 'notMusteri', ''),
+    'r', coalesce((select a.deger -> 'yuvarlama' from public.ayar a where a.anahtar = 'ayarlar'), '10'::jsonb),
+    'fm', coalesce(t.veri ->> 'fiyatModu', 'perakende'),
+    'l', coalesce((select jsonb_agg(jsonb_build_array(x.k -> 'kod', x.k -> 'ad', x.k -> 'adet', x.k -> 'perakende',
+                                                    coalesce(x.k -> 'iskonto', '0'::jsonb), x.k -> 'fiyat') order by x.i)
+                     from jsonb_array_elements(coalesce(t.veri -> 'kalemler', '[]'::jsonb)) with ordinality as x(k, i)), '[]'::jsonb),
+    'k', coalesce((select jsonb_agg(jsonb_build_array(coalesce(nullif(y.c ->> 'musteriAd', ''), y.c ->> 'ad'),
+                                                    case when t.veri ->> 'fiyatModu' = 'maliyet' then 0 else (y.c ->> 'hakedis')::numeric end,
+                                                    coalesce(y.c -> 'kodlar', '[]'::jsonb)) order by y.i)
+                     from jsonb_array_elements(coalesce(t.veri -> 'kampanyalar', '[]'::jsonb)) with ordinality as y(c, i)
+                    where coalesce((y.c ->> 'hakedis')::numeric, 0) > 0), '[]'::jsonb),
+    'hd', coalesce((select jsonb_agg(jsonb_build_array(y.c ->> 'ad', y.c ->> 'hediyeKod') order by y.i)
+                      from jsonb_array_elements(coalesce(t.veri -> 'kampanyalar', '[]'::jsonb)) with ordinality as y(c, i)
+                     where y.c ->> 'tur' = 'hediye' and coalesce(y.c ->> 'hediyeKod', '') <> ''), '[]'::jsonb),
+    'c', coalesce((select jsonb_agg(jsonb_build_array(z.c ->> 'kod', z.c -> 'tutar', coalesce(nullif(z.c ->> 'musteriAd', ''), 'Hediye çeki')) order by z.i)
+                     from jsonb_array_elements(coalesce(t.veri -> 'cekler', '[]'::jsonb)) with ordinality as z(c, i)), '[]'::jsonb))
+  from public.teklif t
+  join public.teklif_musteri m on m.teklif_id = t.id
+  left join public.profil p on p.id = t.kullanici_id
+  where t.id = p_id and m.link_anahtar = p_anahtar and t.durum not in ('taslak', 'onay-bekliyor')
+$$;
+revoke all on function public.musteri_paket(text, text) from public;
+grant execute on function public.musteri_paket(text, text) to anon, authenticated;
