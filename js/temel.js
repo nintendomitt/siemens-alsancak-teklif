@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=13';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=13';
+import { DEMO_KATALOG } from './katalog.js?v=15';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=15';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -153,6 +153,7 @@ let db = null;
 let anlik = null;          // sunucudaki son bilinen hal; fark bu hale göre bulunur
 let sonTeklif = null;      // en son çekilen değişikliğin sunucu zamanı
 let sonMusteri = null;
+let sonToptan = null;      // teklif toptanı (teklif_toptan) için son çekilen zaman
 let kuyruk = Promise.resolve();
 let yenileme = null;
 const dinleyiciler = new Set();
@@ -167,7 +168,7 @@ function bosDb() {
     kullanicilar: [], teklifler: [], kampanyalar: varsayilanKampanyalar(), ayarlar: { ...VARSAYILAN_AYAR },
     katalog: {
       urunler: DEMO_KATALOG.map((u) => ({ ...u })),
-      toptanOrnek: true, // gerçek bayi toptanı yayına konmaz; listedeki toptanlar örnek
+      toptanOrnek: true, // gerçek toptan girişten sonra veritabanından gelir (yalnız yetkiliye); gelene kadar listede toptan yok
       surum: { ad: 'Aralık 2026 dinamik liste', tarih: '2026-12-01T12:00:00.000Z', yukleyen: 'Saturday Online', adet: DEMO_KATALOG.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Aralık dinamik fiyat listesi · görseller Siemens TR' },
       gecmis: [], dinamik: { url: '', son: null },
     },
@@ -183,16 +184,42 @@ const profilKullanici = (p) => ({
   pasif: !!p.pasif, onayli: !!p.onayli, yetki: { tumunuGor: true, toptanGor: true, listeYukle: false, maxIskonto: 10, ...(p.yetki || {}) },
 });
 const profilSatir = (u) => ({ ad: u.ad, unvan: u.unvan, sube: u.sube, tel: u.tel || '', pasif: !!u.pasif, onayli: !!u.onayli, yetki: u.yetki });
-function teklifKur(r, m) {
+function teklifKur(r, m, tp) {
+  const veri = r.veri || {};
+  const tm = tp && tp.kalemler; // teklif anındaki toptan: yalnız toptan yetkilisine gelir
   return {
-    ...(r.veri || {}), id: r.id, no: r.id, sube: r.sube, kullaniciId: r.kullanici_id, durum: r.durum, olusturma: r.olusturma,
+    ...veri, id: r.id, no: r.id, sube: r.sube, kullaniciId: r.kullanici_id, durum: r.durum, olusturma: r.olusturma,
+    // veritabanının yazdığı toptan gerçektir (fiyat_toptan'dan): kalem başka biri eklerken tahmini işaretlendiyse de düzelir
+    kalemler: (veri.kalemler || []).map((x) => (tm && tm[x.kod] > 0 ? { ...x, toptan: tm[x.kod], toptanTahmini: false } : { ...x, toptan: undefined })),
     musteri: m ? { ad: m.ad, tel: m.tel, telNorm: m.tel_norm, adNorm: m.ad_norm } : { ad: '', tel: '', telNorm: '', adNorm: '', gizli: true },
     linkAnahtar: m ? m.link_anahtar : null,
   };
 }
 function teklifSatir(t) {
   const { id, no, sube, kullaniciId, durum, olusturma, musteri, linkAnahtar, ...veri } = t;
+  // toptan teklif satırına yazılmaz (şubeler birbirinin teklifini görür): teklif_toptan tablosunda, yalnız toptan yetkilisi okur
+  if (Array.isArray(veri.kalemler)) veri.kalemler = veri.kalemler.map(({ toptan, ...x }) => x);
   return { id, sube, kullanici_id: kullaniciId, durum, olusturma, veri };
+}
+// teklif toptanını veritabanı yazar (kayıt anında, tetikleyiciyle); tarayıcı yalnız okur. Bellekteki hali yeniden kurmak için:
+const toptanSatir = (t) => ({ teklif_id: t.id, sube: t.sube, kalemler: Object.fromEntries((t.kalemler || []).filter((x) => x.toptan > 0 && !x.toptanTahmini).map((x) => [x.kod, x.toptan])) });
+// veritabanındaki kuralla aynı: yönetici ya da "Toptan fiyatı ve kârı görsün" açık
+const toptanYetkili = (p) => !!p && (p.rol === 'yonetici' || !!(p.yetki && p.yetki.toptanGor === true));
+// gerçek toptan (fiyat_toptan) yalnız yetkiliye gelir; gelmezse listede toptan yoktur, perakende × oranla tahmin edilir
+function fiyatToptanUygula(d, satirlar) {
+  if (!satirlar.length) return;
+  const m = new Map(satirlar.map((r) => [r.kod, r.toptan]));
+  for (const u of d.katalog.urunler) { const v = m.get(u.kod); u.toptan = v > 0 ? v : null; }
+  d.katalog.toptanOrnek = false;
+}
+// teklif toptanı kaydı olmayan kalemler (eski teklif ya da toptan yetkisi olmayan birinin eklediği ürün): güncel listeden
+function toptanTamamla(d) {
+  const bul = new Map(d.katalog.urunler.map((u) => [u.kod, u]));
+  const oran = d.ayarlar.toptanOran > 0 ? d.ayarlar.toptanOran : TOPTAN_ORAN;
+  for (const t of d.teklifler) {
+    if (!(t.kalemler || []).some((x) => !(x.toptan > 0))) continue;
+    t.kalemler = t.kalemler.map((x) => (x.toptan > 0 ? x : { ...x, ...toptanAl(bul.get(x.kod) || { perakende: x.perakende }, oran) }));
+  }
 }
 const musteriSatir = (t) => ({
   teklif_id: t.id, sube: t.sube, ad: t.musteri.ad || '', tel: t.musteri.tel || '',
@@ -230,11 +257,13 @@ function ayarlariUygula(d, satirlar) {
   }
 }
 async function veriCek(uid) {
-  const [pr, ay, tk, ms] = await Promise.all([
+  const [pr, ay, tk, ms, ft, tt] = await Promise.all([
     hepsiniCek(() => sb.from('profil').select('*').order('olusturma')),
     hepsiniCek(() => sb.from('ayar').select('*')),
     hepsiniCek(() => sb.from('teklif').select('*').order('olusturma')),
     hepsiniCek(() => sb.from('teklif_musteri').select('*')),
+    hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan').order('kod')),
+    hepsiniCek(() => sb.from('teklif_toptan').select('*')),
   ]);
   const d = bosDb();
   d.oturum = uid;
@@ -242,9 +271,12 @@ async function veriCek(uid) {
   const ben = pr.find((p) => p.id === uid);
   if (!ben || !ben.onayli || ben.pasif) { d.onayBekliyor = true; db = d; anlik = null; haber(); return; }
   ayarlariUygula(d, ay);
+  fiyatToptanUygula(d, ft);
   const mm = new Map(ms.map((m) => [m.teklif_id, m]));
-  d.teklifler = tk.map((r) => teklifKur(r, mm.get(r.id)));
-  sonTeklif = enGec(tk); sonMusteri = enGec(ms);
+  const tpm = new Map(tt.map((x) => [x.teklif_id, x]));
+  d.teklifler = tk.map((r) => teklifKur(r, mm.get(r.id), tpm.get(r.id)));
+  if (toptanYetkili(ben)) toptanTamamla(d);
+  sonTeklif = enGec(tk); sonMusteri = enGec(ms); sonToptan = enGec(tt);
   db = d;
   anlik = anlikAl(d);
   haber();
@@ -253,30 +285,38 @@ async function veriCek(uid) {
 }
 async function deltaCek() {
   if (!sb || !db || !db.oturum || db.onayBekliyor || !anlik) return;
-  const [pr, ay, tk, ms] = await Promise.all([
+  const [pr, ay, tk, ms, tt] = await Promise.all([
     hepsiniCek(() => sb.from('profil').select('*').order('olusturma')),
     hepsiniCek(() => sb.from('ayar').select('*')),
     hepsiniCek(() => (sonTeklif ? sb.from('teklif').select('*').gte('guncelleme', geriden(sonTeklif)) : sb.from('teklif').select('*'))),
     hepsiniCek(() => (sonMusteri ? sb.from('teklif_musteri').select('*').gte('guncelleme', geriden(sonMusteri)) : sb.from('teklif_musteri').select('*'))),
+    hepsiniCek(() => (sonToptan ? sb.from('teklif_toptan').select('*').gte('guncelleme', geriden(sonToptan)) : sb.from('teklif_toptan').select('*'))),
   ]);
   const ben = pr.find((p) => p.id === db.oturum);
   if (!ben || !ben.onayli || ben.pasif) { await cikisYap(); return; } // yetkisi kaldırıldı
   db.kullanicilar = pr.map(profilKullanici);
   ayarlariUygula(db, ay);
   const mm = new Map(ms.map((m) => [m.teklif_id, m]));
+  const tpm = new Map(tt.map((x) => [x.teklif_id, x]));
   const idx = new Map(db.teklifler.map((t, i) => [t.id, i]));
   for (const r of tk) {
     const eski = idx.has(r.id) ? db.teklifler[idx.get(r.id)] : null;
     const m = mm.get(r.id) || (eski && !eski.musteri.gizli ? musteriYerel(eski) : null);
-    mm.delete(r.id);
-    const t = teklifKur(r, m);
+    const tp = tpm.get(r.id) || (eski ? toptanSatir(eski) : null);
+    mm.delete(r.id); tpm.delete(r.id);
+    const t = teklifKur(r, m, tp);
     if (eski) db.teklifler[idx.get(r.id)] = t; else { idx.set(r.id, db.teklifler.length); db.teklifler.push(t); }
   }
   for (const [id, m] of mm) { // yalnız müşteri satırı değişenler
     const i = idx.get(id);
     if (i != null) db.teklifler[i] = { ...db.teklifler[i], musteri: { ad: m.ad, tel: m.tel, telNorm: m.tel_norm, adNorm: m.ad_norm }, linkAnahtar: m.link_anahtar };
   }
-  sonTeklif = enGec(tk, sonTeklif); sonMusteri = enGec(ms, sonMusteri);
+  for (const [id, tp] of tpm) { // yalnız teklif toptanı değişenler
+    const i = idx.get(id);
+    if (i != null) db.teklifler[i] = { ...db.teklifler[i], kalemler: (db.teklifler[i].kalemler || []).map((x) => (tp.kalemler && tp.kalemler[x.kod] > 0 ? { ...x, toptan: tp.kalemler[x.kod], toptanTahmini: false } : x)) };
+  }
+  if (toptanYetkili(ben)) toptanTamamla(db);
+  sonTeklif = enGec(tk, sonTeklif); sonMusteri = enGec(ms, sonMusteri); sonToptan = enGec(tt, sonToptan);
   anlik = anlikAl(db);
   haber();
 }
@@ -305,7 +345,7 @@ function kaydetSunucu() {
     if (mus.length) await yaz(sb.from('teklif_musteri').upsert(mus));
     for (const p of prof) { const { id, ...alan } = p; await yaz(sb.from('profil').update(alan).eq('id', id)); }
     if (ayar.length) await yaz(sb.from('ayar').upsert(ayar));
-    if (tek.length || mus.length) await deltaCek(); // sunucunun birleştirdiği hali (müşteri kayıtları, geçmiş) geri al
+    if (tek.length || mus.length) await deltaCek(); // sunucunun birleştirdiği hali (müşteri kayıtları, geçmiş, teklif toptanı) geri al
   });
 }
 
@@ -333,7 +373,7 @@ export async function girisYap(kullanici, sifre) {
 export async function cikisYap() {
   clearInterval(yenileme);
   try { if (sb) await sb.auth.signOut(); } catch (e) { /* yok say */ }
-  db = bosDb(); anlik = null; sonTeklif = null; sonMusteri = null;
+  db = bosDb(); anlik = null; sonTeklif = null; sonMusteri = null; sonToptan = null;
   haber();
 }
 export async function sifreDegistir(yeni) {

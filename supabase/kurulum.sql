@@ -10,6 +10,8 @@
 --  * Müşteri linki giriş istemez; "gördü" ve "onayladı" kayıtları linkteki anahtarla yazılır.
 --  * Şifresini unutana yönetici yeni şifre verir.
 --  * İlk kurulum: Supabase panelinden açılan hello+seref@saturdayonline.co hesabı yönetici olur (yalnız henüz yönetici yokken).
+--  * Gerçek bayi toptanı yalnız burada durur (fiyat_toptan: aylık liste, teklif_toptan: teklif anındaki toptan); yalnız yönetici ve
+--    "Toptan fiyatı ve kârı görsün" yetkisi olan okur. Sitenin herkese açık dosyalarına toptan konmaz.
 
 -- 1. kullanıcı profili ve davet ------------------------------------------------------------------
 create extension if not exists pgcrypto with schema extensions;  -- şifre verme için (Supabase'de zaten kurulu)
@@ -308,3 +310,72 @@ grant execute on function public.sifre_ver(uuid, text) to authenticated;
 grant execute on function public.musteri_olay(text, text, text) to anon, authenticated;
 grant select, insert, update, delete on public.profil, public.teklif, public.teklif_musteri, public.ayar, public.davet to authenticated;
 revoke all on public.profil, public.teklif, public.teklif_musteri, public.ayar, public.davet from anon;
+
+-- 7. toptan: gerçek bayi toptanı yalnız yetkiliye -------------------------------------------------
+create or replace function public.toptan_gorur() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select rol = 'yonetici' or coalesce((yetki ->> 'toptanGor')::boolean, false)
+                     from public.profil where id = auth.uid() and onayli and not pasif), false)
+$$;
+
+-- ürün toptanları: her ay dinamik listeden yüklenir (Saturday, SQL Editor)
+create table if not exists public.fiyat_toptan (
+  kod text primary key,
+  toptan integer not null check (toptan > 0),
+  guncelleme timestamptz not null default now()
+);
+
+-- teklifin hazırlandığı andaki toptan: {"ÜRÜN KODU": toptan}. Teklif satırına toptan yazılmaz; bu tabloyu yalnız
+-- veritabanı yazar (teklif kaydedilince, aşağıdaki tetikleyici), kullanıcı yazamaz.
+create table if not exists public.teklif_toptan (
+  teklif_id text primary key references public.teklif (id) on delete cascade,
+  sube text not null,
+  kalemler jsonb not null default '{}'::jsonb,
+  guncelleme timestamptz not null default now()
+);
+create index if not exists teklif_toptan_guncelleme on public.teklif_toptan (guncelleme);
+drop trigger if exists toptan_guncelleme on public.teklif_toptan;
+create trigger toptan_guncelleme before update on public.teklif_toptan for each row execute function public.guncelleme_zamani();
+
+alter table public.fiyat_toptan enable row level security;
+alter table public.teklif_toptan enable row level security;
+
+drop policy if exists fiyat_toptan_oku on public.fiyat_toptan;
+drop policy if exists fiyat_toptan_yaz on public.fiyat_toptan;
+create policy fiyat_toptan_oku on public.fiyat_toptan for select to authenticated using (public.toptan_gorur());
+create policy fiyat_toptan_yaz on public.fiyat_toptan for all to authenticated using (public.yonetici_mi()) with check (public.yonetici_mi());
+
+drop policy if exists teklif_toptan_oku on public.teklif_toptan;
+drop policy if exists teklif_toptan_ekle on public.teklif_toptan;
+drop policy if exists teklif_toptan_guncelle on public.teklif_toptan;
+drop policy if exists teklif_toptan_sil on public.teklif_toptan;
+create policy teklif_toptan_oku on public.teklif_toptan for select to authenticated
+  using (public.toptan_gorur() and (public.tumunu_gorur() or sube = public.benim_subem()));
+
+-- teklif kaydedilince (yeni ya da ürünleri değişince) o anki toptan yazılır. Önceki değerler korunur: teklifin
+-- toptanı sonradan fiyat listesi değişse de değişmez, yeni eklenen ürün o günün toptanıyla eklenir.
+create or replace function public.teklif_toptan_kaydet() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  eski jsonb;
+  simdiki jsonb;
+begin
+  select kalemler into eski from public.teklif_toptan where teklif_id = new.id;
+  select coalesce(jsonb_object_agg(f.kod, f.toptan), '{}'::jsonb) into simdiki
+    from (select distinct k ->> 'kod' as kod from jsonb_array_elements(coalesce(new.veri -> 'kalemler', '[]'::jsonb)) k) x
+    join public.fiyat_toptan f on f.kod = x.kod;
+  insert into public.teklif_toptan (teklif_id, sube, kalemler)
+    values (new.id, new.sube, simdiki || coalesce(eski, '{}'::jsonb))
+    on conflict (teklif_id) do update set sube = excluded.sube, kalemler = excluded.kalemler
+    where public.teklif_toptan.kalemler is distinct from excluded.kalemler or public.teklif_toptan.sube is distinct from excluded.sube;
+  return new;
+end $$;
+drop trigger if exists teklif_toptan_kaydet on public.teklif;
+create trigger teklif_toptan_kaydet after insert or update of veri, sube on public.teklif for each row execute function public.teklif_toptan_kaydet();
+
+grant execute on function public.toptan_gorur() to authenticated;
+grant select, insert, update, delete on public.fiyat_toptan to authenticated;
+grant select on public.teklif_toptan to authenticated;
+revoke insert, update, delete, truncate on public.teklif_toptan from authenticated;
+revoke all on function public.teklif_toptan_kaydet() from public, anon, authenticated;
+revoke all on public.fiyat_toptan, public.teklif_toptan from anon;

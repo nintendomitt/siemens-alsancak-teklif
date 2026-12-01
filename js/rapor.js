@@ -3,8 +3,8 @@ import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import {
   SUBELER, tl, sayi, yuzde, tarih, hesapla, useDb, gorunurTeklifler, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul,
-} from './temel.js?v=13';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=13';
+} from './temel.js?v=15';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=15';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -129,7 +129,7 @@ export function Raporlar({ k }) {
   const csvIndir = () => {
     const kayitlar = [...new Set([...verilen, ...satislar])].sort((a, b) => new Date(a.olusturma) - new Date(b.olusturma));
     const bas = ['Teklif no', 'Teklif tarihi', 'Şube', 'Hazırlayan', 'Unvan', 'Müşteri', 'Durum', 'Satış tarihi', 'Ürünler', 'Liste toplamı', 'Verilen iskonto', 'Kampanya hak edişi', 'Teklif tutarı', 'Hediye çeki'];
-    if (toptanGor) bas.push('Toptan (örnek)', 'Kâr (örnek)', 'Toptanı olmayan ürünler (tahmini)');
+    if (toptanGor) bas.push(db.katalog.toptanOrnek ? 'Toptan (tahmini)' : 'Toptan', db.katalog.toptanOrnek ? 'Kâr (tahmini)' : 'Kâr', 'Toptanı olmayan ürünler (tahmini)');
     const gun = (iso) => new Date(iso).toLocaleDateString('tr-TR');
     const hucre = (v) => { const s = String(v == null ? '' : v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const satirlar = kayitlar.map((t) => {
@@ -175,7 +175,7 @@ export function Raporlar({ k }) {
       <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />Ortalama satış</small><b>${G.satis ? tl(G.tutar / G.satis) : '—'}</b><span>verilen iskonto ort. ${yuzde(iskontoOran)}</span></div>
       <div class="kart kpi"><small><${Ikon} ad="saat" boyut=${15} />Bekleyen teklifler</small><b>${tl(G.acikTutar)}</b><span>${G.acik} teklif şu an müşteride</span></div>
       ${toptanGor ? html`<div class="kart kpi"><small><${Ikon} ad="kutu" boyut=${15} />Siemens hak edişi</small><b>${tl(G.hakedis)}</b><span>${kampanyaliSatis} kampanyalı satış${G.cek ? ` · ${tl(G.cek)} çek verildi` : ''}</span></div>
-      <div class="kart kpi"><small><${Ikon} ad="yuzde" boyut=${15} />Kâr (örnek toptan)</small><b>${tl(G.kar)}</b><span>${G.gelir ? `kâr oranı ${yuzde(G.kar / G.gelir)} · hak ediş dahil` : 'satış yok'}</span>${G.tahmini ? html`<span class="rp-tahmini"><${Ikon} ad="uyari" boyut=${13} />${G.tahmini} üründe toptan yok, tahmini</span>` : null}</div>` : null}
+      <div class="kart kpi"><small><${Ikon} ad="yuzde" boyut=${15} />${db.katalog.toptanOrnek ? 'Kâr (tahmini toptan)' : 'Kâr'}</small><b>${tl(G.kar)}</b><span>${G.gelir ? `kâr oranı ${yuzde(G.kar / G.gelir)} · hak ediş dahil` : 'satış yok'}</span>${G.tahmini ? html`<span class="rp-tahmini"><${Ikon} ad="uyari" boyut=${13} />${G.tahmini} üründe toptan yok, tahmini</span>` : null}</div>` : null}
     </div>
 
     ${tumGorur ? html`<section class="kart" style="margin-bottom:18px">
@@ -247,6 +247,6 @@ export function Raporlar({ k }) {
     </section>
 
     <div class="serit gri"><${Ikon} ad="bilgi" /><div><b>Rakamlar nasıl hesaplanıyor</b>
-      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Tutarlar KDV dahil teklif tutarıdır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır.${toptanGor ? ' Kâr örnek toptan fiyatlarla hesaplanır; gerçek toptan girilince kendi rakamlarınızla çıkar. Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).' : ''}</small></div></div>
+      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Tutarlar KDV dahil teklif tutarıdır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır.${toptanGor ? (db.katalog.toptanOrnek ? ' Gerçek toptan yüklenmediği için kâr tahminidir.' : ' Kâr, teklifin hazırlandığı andaki toptanla hesaplanır; hak ediş dahildir. Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).') : ''}</small></div></div>
   </div>`;
 }

@@ -6,11 +6,11 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
-} from './temel.js?v=13';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=13';
-import { MusteriTeklif } from './musteri.js?v=13';
-import { ListeYukle, sablonIndir } from './yukle.js?v=13';
-import { Raporlar } from './rapor.js?v=13';
+} from './temel.js?v=15';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=15';
+import { MusteriTeklif } from './musteri.js?v=15';
+import { ListeYukle, sablonIndir } from './yukle.js?v=15';
+import { Raporlar } from './rapor.js?v=15';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -642,7 +642,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
         ${toptanGor && h.tahmini ? html`<div class="oz-tahmini"><${Ikon} ad="uyari" boyut=${14} /><span>${h.tahmini} üründe toptan fiyatı yok; bu ürünlerde perakende × ${yuzde(toptanOrani())} alındı, kâr tahminidir.</span></div>` : null}
         ${toptanGor && h.kampanya ? html`<small class="soluk" style="font-size:11.5px">Müşteriden ${tl(h.genel)} + Siemens'ten hak ediş ${tl(h.kampanya)}.</small>` : null}
-        ${toptanGor && db.katalog.toptanOrnek ? html`<small class="soluk" style="font-size:11.5px">Toptan fiyatlar örnektir; gerçek toptan girilmedi.</small>` : null}
+        ${toptanGor && db.katalog.toptanOrnek ? html`<small class="soluk" style="font-size:11.5px">Gerçek toptan henüz yüklenmedi; kâr tahminidir.</small>` : null}
         <div class="ayrac"></div>
         <div class="oz-gec"><label for="gec">Geçerlilik</label>
           <select id="gec" value=${gun} onChange=${(e) => setGun(Number(e.target.value))}>${[3, 7, 15, 30].map((g) => html`<option value=${g}>${g} gün</option>`)}</select>
@@ -950,7 +950,7 @@ function Urunler({ k, yukleAc }) {
       ${din.url && yukleyebilir ? html`<button class="btn btn-ikincil" onClick=${() => setYukle('dinamik')}><${Ikon} ad="yenile" boyut=${16} />Tablodan güncelle</button>` : null}
       ${(db.katalog.gecmis || []).length ? html`<small class="soluk">${db.katalog.gecmis.length} önceki liste arşivde</small>` : null}
     </section>
-    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${db.katalog.toptanOrnek ? `${db.katalog.surum.ad}: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Toptan fiyatlar örnek: gerçek toptanınız internete konmadı. Yeni ayın listesi Saturday tarafından yüklenir.` : 'Toptan ve perakende fiyatlar yüklenen listeden.'}</div>` : null}
+    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${db.katalog.toptanOrnek ? `${db.katalog.surum.ad}: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Gerçek toptan henüz yüklenmedi; toptanlar perakende × oranla tahmini.` : `${db.katalog.surum.ad}: ${urunler.length} ürün. Toptan fiyatlar dinamik listeden: yalnız yönetici ve toptan yetkisi olanlar görür, sitenin dosyalarında yer almaz. Yeni ayın listesi Saturday tarafından yüklenir.`}</div>` : null}
     ${toptanGor && toptansiz.length ? html`<div class="serit amber"><${Ikon} ad="uyari" /><div><b>${toptansiz.length} üründe toptan fiyatı yok</b><small>Dinamik listede "satışa kapalı" ya da "phase-out" yazan ürünler. Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve raporda "toptan yok" uyarısı çıkar. Oranı Yönetim'den değiştirebilirsiniz.</small>
       <div class="eylem"><button class="btn btn-mini" onClick=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')}>${kat === 'toptansiz' ? 'Bütün ürünleri göster' : 'Bu ürünleri göster'}</button></div></div></div>` : null}
     <section class="kart">
