@@ -13,7 +13,8 @@
 --  * Gerçek bayi toptanı yalnız burada durur (fiyat_toptan: aylık liste, teklif_toptan: teklif anındaki toptan); yalnız yönetici ve
 --    "Toptan fiyatı ve kârı görsün" yetkisi olan okur. Sitenin herkese açık dosyalarına toptan konmaz.
 --  * Maliyet = toptan − montaj fiyat farkı + lojistik hizmet bedeli (dinamik listenin ÜRÜN FİYAT DETAY sayfası). Teklif fiyatı
---    maliyetten kurulur: (maliyet − kampanya hak edişi) × (1 + kâr). Teklif anındaki maliyet teklif_toptan.maliyetler'de durur.
+--    maliyetten kurulur: satır fiyatı maliyet × (1 + kâr) (kâr eksi olabilir), kampanya hak edişi toplamdan düşülür. Teklif anındaki
+--    maliyet teklif_toptan.maliyetler'de durur.
 --  * Kısa müşteri linki (#/k/<teklif>.<anahtar>): müşteri sayfası teklifi musteri_paket ile okur; toptan, maliyet ve kâr dönmez.
 
 -- 1. kullanıcı profili ve davet ------------------------------------------------------------------
@@ -400,8 +401,8 @@ revoke all on public.fiyat_toptan, public.teklif_toptan from anon;
 
 -- 8. kısa müşteri linki ---------------------------------------------------------------------------
 -- #/k/<teklif no>.<anahtar>: müşteri sayfası teklifi buradan okur (giriş gerekmez, anahtar doğruysa). Taslak ve onay bekleyen
--- teklif açılmaz. Toptan, maliyet ve kâr dönmez. Maliyet + kâr fiyatlı teklifte kampanyanın hak edişi fiyata zaten yansıdığı
--- için tutarı dönmez (0): müşteri ürünün kampanyalı olduğunu görür.
+-- teklif açılmaz. Toptan, maliyet ve kâr dönmez; kampanya müşteriye "Kampanya: <ad> −hak ediş" olarak görünür (iki fiyat yönteminde de
+-- hak ediş toplamdan düşülür).
 create or replace function public.musteri_paket(p_id text, p_anahtar text)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -414,7 +415,7 @@ returns jsonb language sql stable security definer set search_path = public as $
                                                     coalesce(x.k -> 'iskonto', '0'::jsonb), x.k -> 'fiyat') order by x.i)
                      from jsonb_array_elements(coalesce(t.veri -> 'kalemler', '[]'::jsonb)) with ordinality as x(k, i)), '[]'::jsonb),
     'k', coalesce((select jsonb_agg(jsonb_build_array(coalesce(nullif(y.c ->> 'musteriAd', ''), y.c ->> 'ad'),
-                                                    case when t.veri ->> 'fiyatModu' = 'maliyet' then 0 else (y.c ->> 'hakedis')::numeric end,
+                                                    (y.c ->> 'hakedis')::numeric,
                                                     coalesce(y.c -> 'kodlar', '[]'::jsonb)) order by y.i)
                      from jsonb_array_elements(coalesce(t.veri -> 'kampanyalar', '[]'::jsonb)) with ordinality as y(c, i)
                     where coalesce((y.c ->> 'hakedis')::numeric, 0) > 0), '[]'::jsonb),

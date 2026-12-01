@@ -942,3 +942,4 @@ form.giris-kart .btn { margin-top: 6px; }
 .mt-donen { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--teal, #148A88); animation: mt-don .8s linear infinite; }
 @keyframes mt-don { to { transform: rotate(360deg); } }
 @media (max-width: 640px) { .fiyat-yontem { flex-basis: 100%; margin-left: 0; } }
+.maliyet-sayi { font-weight: 700; color: var(--teal-700); }

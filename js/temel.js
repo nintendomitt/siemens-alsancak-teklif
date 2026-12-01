@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=17';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=17';
+import { DEMO_KATALOG } from './katalog.js?v=18';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=18';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -12,8 +12,9 @@ export const MERKEZ_TEL = '0850 307 02 57';
 const nf = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
 export const sayi = (x) => nf.format(Math.round(x || 0));
 export const tl = (x) => nf.format(Math.round(x || 0)) + ' TL';
-export const yuzde = (oran) => '%' + String(Math.round(oran * 1000) / 10).replace('.', ',');
-export const yuzdeSayi = (x) => '%' + String(Math.round((x || 0) * 10) / 10).replace('.', ',');
+const yuzdeYaz = (v) => (v < 0 ? '%−' : '%') + String(Math.abs(v)).replace('.', ',');
+export const yuzde = (oran) => yuzdeYaz(Math.round(oran * 1000) / 10);
+export const yuzdeSayi = (x) => yuzdeYaz(Math.round((x || 0) * 10) / 10);
 export function tarih(iso, secenek) {
   return new Date(iso).toLocaleDateString('tr-TR', secenek || { day: 'numeric', month: 'long', year: 'numeric' });
 }
@@ -59,7 +60,7 @@ export function basHarf(ad) {
 }
 export const sayiOku = (s) => {
   if (typeof s === 'number') return s;
-  const t = String(s || '').trim();
+  const t = String(s || '').trim().replace(/^−/, '-'); // yazım eksisi (−) de eksi sayılır
   if (!t) return NaN;
   // 1.234,50 → 1234.50 ; 1234.5 → 1234.5 ; 44680 → 44680
   if (/,/.test(t)) return parseFloat(t.replace(/\./g, '').replace(',', '.').replace(/[^\d.\-]/g, ''));
@@ -103,9 +104,9 @@ export function birimNet(kalem, adim) {
   if (!i) return kalem.perakende;
   return yuvarla(kalem.perakende * (1 - i / 100), adim);
 }
-// Perakende teklifi: kampanya (BSH'nin bayiye ödediği hak ediş, TL) satır iskontolarından sonra düşülür, ek iskonto en son uygulanır.
-// Maliyet + kâr teklifi (maliyette): hak ediş satır fiyatına zaten yansıdı (fiyatla), toplamdan bir daha düşülmez.
-// İkisinde de hak ediş bayiye geri döndüğü için gelire ve kâra eklenir. Kâr maliyete göre (eski tekliflerde toptana göre).
+// Kampanya (BSH'nin bayiye ödediği hak ediş, TL) satır fiyatlarından sonra toplamdan düşülür, ek iskonto en son uygulanır.
+// Satır fiyatı perakende teklifinde perakende − iskonto, maliyet + kâr teklifinde maliyet × (1 + kâr) (Şeref'in set hesabı:
+// ürün fiyatları − hak ediş). Hak ediş bayiye geri döndüğü için gelire ve kâra eklenir. Kâr maliyete göre (eski tekliflerde toptana).
 export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = false) {
   let liste = 0, ara = 0, toptan = 0, maliyet = 0, tahmini = 0;
   const satirlar = kalemler.map((k) => {
@@ -118,8 +119,8 @@ export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = fal
     if (k.toptanTahmini) tahmini++;
     return { ...k, birim, toplam };
   });
-  kampanya = maliyette ? (kampanya || 0) : Math.min(kampanya || 0, ara);
-  const kampanyali = maliyette ? ara : ara - kampanya;
+  kampanya = Math.min(kampanya || 0, ara);
+  const kampanyali = ara - kampanya;
   const genel = ekIskonto ? yuvarla(kampanyali * (1 - ekIskonto / 100), adim) : kampanyali;
   const gelir = genel + kampanya;
   return {
@@ -130,8 +131,8 @@ export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = fal
     indirimOran: liste ? (liste - genel) / liste : 0,
     kar: gelir - maliyet,
     karOran: gelir ? (gelir - maliyet) / gelir : 0,
-    // maliyet + kâr teklifinde kâr oranı, hak ediş düşülmüş maliyetin üstüne konan yüzde
-    karUstu: maliyet - kampanya > 0 ? (gelir - maliyet) / (maliyet - kampanya) : 0,
+    // maliyet + kâr teklifinde maliyete göre fark (eksi: maliyetin altında; bayinin primi hesapta yok)
+    karUstu: maliyet > 0 ? (gelir - maliyet) / maliyet : 0,
   };
 }
 export const maliyetModu = (t) => !!t && t.fiyatModu === 'maliyet';
@@ -149,23 +150,26 @@ export function hakedisPaylari(kalemler, uygulanan) {
   }
   return pay;
 }
-// satır fiyatı = (maliyet − adet başına hak ediş payı) × (1 + kâr), aşağı yuvarlanır. Satır iskontosu yoktur.
+// satır fiyatı = maliyet × (1 + kâr), aşağı yuvarlanır; kâr eksi olabilir (−10 = maliyet × 0,90, Şeref'in listesi). Satır iskontosu
+// yoktur; kampanya hak edişi toplamdan düşülür (hesapla). hakedisPay: hak edişin ürüne düşen adet başı payı (maliyetle orantılı),
+// yalnız şubeler arası fiyat karşılaştırması ve eşitleme için.
+export const KAR_EN_AZ = -30;
+export const KAR_EN_FAZLA = 50;
 export function fiyatla(kalemler, uygulanan, adim) {
   const pay = hakedisPaylari(kalemler, uygulanan);
   return kalemler.map((x) => {
-    const hakedisPay = (pay[x.kod] || 0) / (x.adet || 1);
-    const taban = Math.max(0, maliyetAl(x) - hakedisPay);
-    const fiyat = maliyetAl(x) > 0 ? yuvarla(taban * (1 + (x.kar || 0) / 100), adim) : x.perakende; // maliyeti hiç yoksa liste fiyatı
-    return { ...x, iskonto: 0, hakedisPay, taban, fiyat: Math.max(adim || 1, fiyat) };
+    const taban = maliyetAl(x);
+    const fiyat = taban > 0 ? yuvarla(taban * (1 + (x.kar || 0) / 100), adim) : x.perakende; // maliyeti hiç yoksa liste fiyatı
+    return { ...x, iskonto: 0, hakedisPay: (pay[x.kod] || 0) / (x.adet || 1), taban, fiyat: Math.max(adim || 1, fiyat) };
   });
 }
 // istenen birim fiyata en yakın (altına düşmeyen) kâr yüzdesi: başka şubenin fiyatına eşitlemek için
-export const karBul = (taban, hedef) => (taban > 0 ? Math.max(0, Math.ceil((hedef / taban - 1) * 10000 - 1e-6) / 100) : 0);
-// kampanya indiriminin bir ürüne düşen payı (adet başına), fiyatıyla orantılı. Maliyet + kâr teklifinde fiyata zaten yansıdı.
+export const karBul = (taban, hedef) => (taban > 0 ? Math.min(KAR_EN_FAZLA, Math.max(KAR_EN_AZ, Math.ceil((hedef / taban - 1) * 10000 - 1e-6) / 100)) : 0);
+// kampanya indiriminin bir ürüne düşen payı (adet başına): perakende teklifinde fiyatıyla, maliyet + kâr teklifinde maliyetiyle orantılı
 export function kampanyaPayi(teklif, kod, adim) {
-  if (maliyetModu(teklif)) return 0;
   const kalem = teklif.kalemler.find((y) => y.kod === kod);
   if (!kalem) return 0;
+  if (maliyetModu(teklif)) return (hakedisPaylari(teklif.kalemler, teklif.kampanyalar)[kod] || 0) / (kalem.adet || 1);
   let pay = 0;
   for (const k of teklif.kampanyalar || []) {
     if (!k.hakedis || !(k.kodlar || []).length) continue;
@@ -186,9 +190,10 @@ export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0)
 // başka şubenin müşterisi tarayıcıya hiç gelmez (veritabanı kuralları, supabase/kurulum.sql).
 const SURUM = 8;
 // fiyatModu: 'maliyet' = teklif fiyatı maliyet + kâr (Şeref, 1 Ara 2026); 'perakende' = perakende − iskonto (eski yöntem).
-// varsayilanKar: yeni teklifte satırların kâr yüzdesi; enDusukKar: altındaki teklif yönetici onayına gider (0: onay yok).
+// varsayilanKar: yeni teklifte satırların kâr yüzdesi; eksi olabilir, −10 = maliyet × 0,90 (Şeref'in Aralık listesi).
+// enDusukKar: altındaki teklif yönetici onayına gider; null = sınır yok.
 const VARSAYILAN_AYAR = { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN,
-  fiyatModu: 'maliyet', varsayilanKar: 5, enDusukKar: 0 };
+  fiyatModu: 'maliyet', varsayilanKar: -10, enDusukKar: null };
 let sb = null;
 let db = null;
 let anlik = null;          // sunucudaki son bilinen hal; fark bu hale göre bulunur
@@ -726,8 +731,8 @@ export function varsayilanKampanyalar() {
     },
     {
       ...aralik, id: 'kmp-2612-ankastre-davlumbaz', ad: 'Seçili fırınlarla ankastre set alana LC63KPJ60T davlumbaz hediye', musteriAd: 'Ankastre set kampanyası (davlumbaz hediye)', kampanya: 11200, hakedis: 8800,
-      slotlar: [yuva('Seçili fırın', ['Ankastre Fırın'], DAVLUMBAZ_HEDIYE_FIRIN, [], ['HB011*']), yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK), yuva('LC63KPJ60T davlumbaz', ['Davlumbaz'], ['LC63KPJ60T'])],
-      not: 'Seçili ankastre fırınlarla set (fırın + ocak + davlumbaz) alana 11.200 TL indirim uygulanır (LC63KPJ60T davlumbaz hediye). KDV dahil 8.800 TL hak ediş ödenir. ' + GIRIS_NOTU,
+      slotlar: [yuva('Seçili fırın', ['Ankastre Fırın'], DAVLUMBAZ_HEDIYE_FIRIN, [], ['HB011*']), yuva('Ocak', ['Ocak'], [], [], GIRIS_OCAK), yuva('Davlumbaz', ['Davlumbaz'], [], [], GIRIS_DAVLUMBAZ)],
+      not: 'Seçili ankastre fırınlarla set (fırın + ocak + davlumbaz) alana 11.200 TL indirim uygulanır (LC63KPJ60T davlumbaz hediye). KDV dahil 8.800 TL hak ediş ödenir. Şeref\'in Aralık set listesindeki gibi giriş modeller dışındaki bütün davlumbazlarla (LC63KPJ20T/60T/61T, LC64KPJ…, LC66KPJ70T) uygulanır. ' + GIRIS_NOTU,
     },
     {
       ...aralik, id: 'kmp-2612-faem', ad: '150.000 TL ve üzeri beyaz eşya alana kahve makinesinde 14.995 TL indirim', musteriAd: 'Kahve makinesi kampanyası', kampanya: 14995, hakedis: 15000,
@@ -840,9 +845,8 @@ export function teklifPaketi(t, d) {
     v: 1, id: t.id, a: t.linkAnahtar || '', d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', hu: (k && k.unvan) || '', ht: (k && k.tel) || '',
     m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama, fm: t.fiyatModu || 'perakende',
     l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0, x.fiyat]),
-    // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim müşteriye gitmez;
-    // maliyet + kâr teklifinde hak ediş fiyata yansıdığı için tutar 0 (sunucudaki musteri_paket ile aynı)
-    k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, maliyetModu(t) ? 0 : x.hakedis, x.kodlar]),
+    // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim müşteriye gitmez.
+    k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, x.hakedis, x.kodlar]),
     hd: (t.kampanyalar || []).filter((x) => x.tur === 'hediye' && x.hediyeKod).map((x) => [x.ad, x.hediyeKod]),
     c: (t.cekler || []).map((x) => [x.kod, x.tutar, x.musteriAd || 'Hediye çeki']),
   };

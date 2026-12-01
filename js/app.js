@@ -6,12 +6,12 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
-  teklifHesap, maliyetModu, fiyatla, karBul, hakedisPaylari, maliyetAl,
-} from './temel.js?v=17';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=17';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=17';
-import { ListeYukle, sablonIndir } from './yukle.js?v=17';
-import { Raporlar } from './rapor.js?v=17';
+  teklifHesap, maliyetModu, fiyatla, karBul, hakedisPaylari, maliyetAl, KAR_EN_AZ, KAR_EN_FAZLA,
+} from './temel.js?v=18';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=18';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=18';
+import { ListeYukle, sablonIndir } from './yukle.js?v=18';
+import { Raporlar } from './rapor.js?v=18';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -20,7 +20,7 @@ hataBildirici((m) => toast(m, 'hata'));
 const sonraGun = (iso, g) => { const t = new Date(iso); t.setDate(t.getDate() + Number(g)); return t.toISOString(); };
 const tutar = (t, adim) => teklifHesap(t, adim).genel;
 const toptanGorur = (k) => yoneticiMi(k) || !!(k && k.yetki && k.yetki.toptanGor);
-const araligi = (v) => (v.length === 1 ? yuzdeSayi(v[0]) : `${yuzdeSayi(v[0])}–${String(v[v.length - 1]).replace('.', ',')}`);
+const araligi = (v) => (v.length === 1 ? yuzdeSayi(v[0]) : `${yuzdeSayi(v[0])} … ${yuzdeSayi(v[v.length - 1])}`);
 // teklifin fiyat özeti: perakende teklifinde iskonto; maliyet + kâr teklifinde kâr (yalnız toptan yetkilisine), başkasına listeye göre indirim
 function iskontoOzeti(t, gor) {
   if (maliyetModu(t)) {
@@ -38,7 +38,7 @@ function iskontoOzeti(t, gor) {
 const satirAciklama = (t, x) => (maliyetModu(t) ? `kâr ${yuzdeSayi(x.kar || 0)}` : yuzdeSayi(x.iskonto || 0) + (t.ekIskonto ? ` + ${yuzdeSayi(t.ekIskonto)} ek` : ''));
 // onay bekleyen teklifin sınır açıklaması
 function sinirOzeti(t, ku, enDusukKar, gor) {
-  if (maliyetModu(t)) return gor ? `kâr ${yuzdeSayi(Math.min(...t.kalemler.map((x) => x.kar || 0)))} (en düşük ${yuzdeSayi(enDusukKar || 0)})` : 'kâr sınırın altında';
+  if (maliyetModu(t)) return gor ? `kâr ${yuzdeSayi(Math.min(...t.kalemler.map((x) => x.kar || 0)))}${enDusukKar != null ? ` (en düşük ${yuzdeSayi(enDusukKar)})` : ''}` : 'kâr sınırın altında';
   const mx = Math.max(...t.kalemler.map((x) => toplamIskonto(x.iskonto, t.ekIskonto)));
   return `iskonto ${yuzdeSayi(mx)} (sınır ${yuzdeSayi(ku ? ku.yetki.maxIskonto : 10)})`;
 }
@@ -58,13 +58,13 @@ function KampanyaBlok({ uygulanan, cekler, oneriler, oneriSec, kapat, kapali, ge
     </div>`)}
     ${uygulanan.map((k) => html`<div class=${'kmp-satir ' + (k.tur === 'hediye' ? 'hediye' : 'uygulandi')}>
       <span class="kmp-ikon"><${Ikon} ad=${k.tur === 'hediye' ? 'kutu' : 'etiket'} boyut=${16} /></span>
-      <div><b>${k.ad}</b><small>${k.kodlar.join(' + ')}${k.tur === 'hediye' ? ` · ${k.hediyeKod} hediye` : ` · duyurulan ${k.kampanya ? tl(k.kampanya) : '—'} · ${maliyetli ? 'hak ediş maliyetten düşülür' : 'teklife hak ediş'} ${tl(k.hakedis)}`}</small></div>
+      <div><b>${k.ad}</b><small>${k.kodlar.join(' + ')}${k.tur === 'hediye' ? ` · ${k.hediyeKod} hediye` : ` · duyurulan ${k.kampanya ? tl(k.kampanya) : '—'} · teklife hak ediş ${tl(k.hakedis)}`}</small></div>
       <span class="kmp-sag">${k.tur === 'hediye' ? html`<span class="rozet rozet-teal">Hediye</span>` : html`<b class="eksi">−${tl(k.hakedis)}</b>`}
         ${kapat ? html`<button class="ikon-btn kmp-kapat" title="Bu teklifte uygulama" aria-label="Bu teklifte uygulama" onClick=${() => kapat(k.id)}><${Ikon} ad="kapat" boyut=${14} /></button>` : null}</span>
     </div>`)}
     ${(oneriler || []).map((o) => html`<div class="kmp-satir oneri">
       <span class="kmp-ikon"><${Ikon} ad="arti" boyut=${16} /></span>
-      <div><b>${o.slot.ad} ${o.degisim ? 'seçilirse' : 'eklenirse'} kampanya uygulanır</b><small>${o.ad}${o.tutar ? ` · ${maliyetli ? 'maliyetten' : 'teklifte'} ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small></div>
+      <div><b>${o.slot.ad} ${o.degisim ? 'seçilirse' : 'eklenirse'} kampanya uygulanır</b><small>${o.ad}${o.tutar ? ` · teklifte ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small></div>
       ${oneriSec ? html`<button class="btn btn-mini btn-ikincil" onClick=${() => oneriSec(o)}>Uygun ürünler</button>` : null}
     </div>`)}
     ${(kapali || []).length ? html`<div class="kmp-kapali"><${Ikon} ad="bilgi" boyut=${14} />Bu teklifte uygulanmayan: ${kapali.map((x, i) => html`${i ? ', ' : ''}<button class="baglanti" onClick=${() => geriAc(x.id)}>${x.ad} (geri al)</button>`)}</div>` : null}
@@ -350,7 +350,7 @@ function UrunArama({ urunler, ekle, toptanGor, baslangic, istek }) {
       ${sonuc.length ? sonuc.map((u, i) => html`<button class=${'sonuc-satir' + (i === sec ? ' aktif' : '')} onMouseEnter=${() => setSec(i)} onClick=${() => sec_(u)} role="option">
           <${UrunGorsel} u=${u} boyut=${46} />
           <span class="ss-orta"><span class="kod">${vurgulaKod(u.kod, q)}${u.kategori === 'Set' ? html`<span class="ss-set">SET</span>` : null}</span><span class="ss-ad">${u.ad}</span></span>
-          <span class="ss-fiyat"><b>${tl(u.perakende)}</b>${toptanGor && u.perakende ? html`<${ToptanEtiket} u=${u} />` : null}</span>
+          <span class="ss-fiyat"><b>${tl(u.perakende)}</b>${u.kategori === 'Set' ? html`<small>${(u.parcalar || []).length} ürün eklenir</small>` : null}${toptanGor && u.perakende ? html`<${ToptanEtiket} u=${u} />` : null}</span>
         </button>`) : html`<div class="bos-kucuk">${yuva ? 'Listede bu kampanyaya uygun ürün yok.' : `“${q}” için ürün bulunamadı. Kodun ilk harflerini yazmayı deneyin.`}</div>`}
       ${sonuc.length ? html`<div class="sonuc-alt"><span><kbd>↑</kbd> <kbd>↓</kbd> seç</span><span><kbd>Enter</kbd> ekle</span><span>${sonuc.length}${!yuva && sonuc.length >= (kat && !q ? 60 : 30) ? '+ sonuç · kodu uzatarak daraltın' : ' sonuç'}</span></div>` : null}
     </div>` : null}
@@ -359,10 +359,19 @@ function UrunArama({ urunler, ekle, toptanGor, baslangic, istek }) {
 
 // toptanı olmayan ürün (dinamik listede SATIŞA KAPALI / PHASE-OUT): tahmini toptan + uyarı
 const tahminiAcikla = (neden, oran) => `${neden || 'Toptan fiyatı yok'}: toptan fiyatı yok, perakende × ${yuzde(oran)} alındı`;
+// ürünün ana fiyatı nihai maliyettir (toptan − montaj fiyat farkı + lojistik; Şeref, 1 Ara); hazır sette parçaların toplamı
+function urunMaliyet(u) {
+  if (u && u.kategori === 'Set' && (u.parcalar || []).length) {
+    const ps = u.parcalar.map(urunBul).filter(Boolean).map((p) => toptanAl(p));
+    const tahmini = ps.some((x) => x.toptanTahmini);
+    return { toptan: ps.reduce((a, x) => a + x.toptan, 0), maliyet: ps.reduce((a, x) => a + x.maliyet, 0), toptanTahmini: tahmini, toptanNeden: tahmini ? 'Sette toptanı olmayan ürün var' : undefined };
+  }
+  return toptanAl(u);
+}
 function ToptanEtiket({ u, kisa }) {
-  const tp = toptanAl(u);
-  if (!tp.toptanTahmini) return html`<small class=${kisa ? 'sp-toptan' : ''}>${kisa ? 'T ' : 'Toptan '}${tl(tp.toptan)}</small>`;
-  return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'toptan-yok'} title=${tahminiAcikla(tp.toptanNeden, toptanOrani())}>${kisa ? 'T ~' : 'Toptan yok · ~'}${tl(tp.toptan)}</small>`;
+  const tp = urunMaliyet(u);
+  if (!tp.toptanTahmini) return html`<small class=${kisa ? 'sp-toptan' : ''} title=${`Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik`}>${kisa ? 'M ' : 'Maliyet '}${tl(tp.maliyet)}</small>`;
+  return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'toptan-yok'} title=${tahminiAcikla(tp.toptanNeden, toptanOrani())}>${kisa ? 'M ~' : 'Toptan yok · ~'}${tl(tp.maliyet)}</small>`;
 }
 
 // ---------- teklif satırı ----------
@@ -399,9 +408,10 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
   const toplamIsk = toplamIskonto(s.iskonto, ek);
   // perakende teklifinde zarar = net fiyat toptanın altında; maliyet + kâr teklifinde fiyat maliyetten kurulduğu için zarar olmaz
   const zarar = !maliyetli && toptanGor && s.toptan && net < maliyetAl(s);
-  const asim = maliyetli ? (s.kar || 0) < enDusuk - 1e-9 : toplamIsk > limit + 1e-9;
+  const asim = maliyetli ? enDusuk != null && (s.kar || 0) < enDusuk - 1e-9 : toplamIsk > limit + 1e-9;
   const listeUstu = maliyetli && s.perakende > 0 && s.birim > s.perakende;
-  const karsiUygula = maliyetli ? () => degis({ kar: karBul(s.taban, karsi.once) }) : () => degis({ iskonto: karsi.kalem.iskonto });
+  // önceki fiyat kampanya payı düşülmüş birim fiyattır: satır fiyatı = önceki + bu satırın kampanya payı
+  const karsiUygula = maliyetli ? () => degis({ kar: karBul(s.taban, karsi.once + (s.hakedisPay || 0)) }) : () => degis({ iskonto: karsi.kalem.iskonto });
   return html`<div class=${'kalem' + (vurgu ? ' yeni' : '')}>
     <${UrunGorsel} u=${u || s} boyut=${64} />
     <div class="kalem-bilgi">
@@ -416,14 +426,14 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
       <div class="kalem-ad">${s.ad}</div>
       ${maliyetli ? html`<div class="kalem-fiyatlar"><span>Liste fiyatı <b>${tl(s.perakende)}</b></span>
           <span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '')} title=${s.toptanTahmini ? '' : `Toptan ${tl(s.toptan)} − montaj fiyat farkı + lojistik`}>Maliyet <b>${(s.toptanTahmini ? '~' : '') + tl(maliyetAl(s))}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span>
-          ${s.hakedisPay > 0 ? html`<span class="kmp-pay">Kampanya <b>−${tl(s.hakedisPay)}</b></span>` : null}</div>`
-        : html`<div class="kalem-fiyatlar"><span>Perakende <b>${tl(s.perakende)}</b></span>${toptanGor ? html`<span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '')}>Toptan <b>${s.toptan ? (s.toptanTahmini ? '~' : '') + tl(s.toptan) : '—'}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span>` : null}</div>`}
+</div>`
+        : html`<div class="kalem-fiyatlar"><span>Perakende <b>${tl(s.perakende)}</b></span>${toptanGor ? html`<span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '')}>Maliyet <b>${s.toptan ? (s.toptanTahmini ? '~' : '') + tl(maliyetAl(s)) : '—'}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span>` : null}</div>`}
       <div class="kalem-ozet">${ozetSatiri(u)}</div>
       ${secenek ? html`<${SecenekPaneli} u=${u || s} urunler=${urunler} toptanGor=${toptanGor} kapat=${() => setSecenek(false)} sec=${(y) => { takas(y); setSecenek(false); }} />` : null}
     </div>
     <div class="kalem-kontrol">
       <div class="kalem-adet"><${Adet} deger=${s.adet} degis=${(a) => degis({ adet: a })} /></div>
-      <div class="kalem-iskonto">${maliyetli ? html`<${IskontoGirdi} deger=${s.kar || 0} degis=${(v) => degis({ kar: v })} enFazla=${50} ad="Kâr" />` : html`<${IskontoGirdi} deger=${s.iskonto} degis=${(i) => degis({ iskonto: i })} />`}</div>
+      <div class="kalem-iskonto">${maliyetli ? html`<${IskontoGirdi} deger=${s.kar || 0} degis=${(v) => degis({ kar: v })} enAz=${KAR_EN_AZ} enFazla=${KAR_EN_FAZLA} ad="Kâr" />` : html`<${IskontoGirdi} deger=${s.iskonto} degis=${(i) => degis({ iskonto: i })} />`}</div>
       <div class="kalem-toplam">
         <b>${tl(s.toplam)}</b>
         <small>${s.adet > 1 ? `${s.adet} × ${tl(s.birim)}` : s.birim < s.perakende ? html`<s>${tl(s.perakende)}</s>` : 'liste fiyatı'}</small>
@@ -494,7 +504,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const maliyetVar = toptanGor && !db.katalog.toptanOrnek;
   const [maliyetli] = useState(() => (duzenleId && kaynak ? maliyetModu(kaynak) : db.ayarlar.fiyatModu !== 'perakende' && maliyetVar));
   const duzenlenemez = !!(duzenleId && kaynak && maliyetModu(kaynak) && !maliyetVar);
-  const kar0 = kaynak && maliyetModu(kaynak) && kaynak.kar != null ? kaynak.kar : (db.ayarlar.varsayilanKar != null ? db.ayarlar.varsayilanKar : 5);
+  const kar0 = kaynak && maliyetModu(kaynak) && kaynak.kar != null ? kaynak.kar : (db.ayarlar.varsayilanKar != null ? Number(db.ayarlar.varsayilanKar) : -10);
   const [kar, setKar] = useState(kar0);
   // satırı fiyat yöntemine hazırla: maliyet + kâr'da iskonto yok, kâr var; perakende'de kayıtlı fiyat ve kâr kalmaz
   const hazirla = (x, kt, varsayilan) => {
@@ -525,7 +535,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const [hazirlayanId, setHazirlayanId] = useState(() => (duzenleId && kaynak ? kaynak.kullaniciId : k.id));
   useEffect(() => { document.title = (duzenleId ? duzenleId + ' düzenle' : 'Yeni teklif') + ' · Siemens Alsancak'; }, []);
   const ekG = ekAcik && !maliyetli ? ek : 0;
-  // maliyet + kâr: kampanya eşiği (ör. 150.000 TL) kampanyasız satış fiyatıyla kontrol edilir, sonra hak edişler maliyetten düşülür
+  // maliyet + kâr: satır fiyatı maliyet × (1 + kâr); kampanya eşiği (ör. 150.000 TL) bu fiyatlarla, hak ediş toplamdan düşülür
   const kmp = useMemo(() => kampanyaHesapla(maliyetli ? fiyatla(kalemler, [], adim) : kalemler, (db.kampanyalar || []).filter((c) => !kapaliKmp.includes(c.id)), new Date().toISOString()), [kalemler, db.kampanyalar, kapaliKmp, adim]);
   const kapaliListe = (db.kampanyalar || []).filter((c) => kapaliKmp.includes(c.id));
   const kmpKod = kampanyaKodlari(kmp.uygulanan);
@@ -538,12 +548,20 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const hazirlayanlar = db.kullanicilar.filter((u) => u.id === hazirlayanId || (!u.pasif && (yoneticiMi(k) || u.sube === k.sube)));
   const karsi = fiyatKarsilastir(db, { kalemler: kalemlerF, ekIskonto: ekG, kampanyalar: kmp.uygulanan, fiyatModu: maliyetli ? 'maliyet' : 'perakende' }, onceki.kesin, sube);
   const limit = yoneticiMi(k) ? 100 : k.yetki.maxIskonto;
-  const enDusuk = yoneticiMi(k) ? 0 : Math.max(0, Number(db.ayarlar.enDusukKar) || 0);
-  const limitAsim = maliyetli ? kalemlerF.some((x) => (x.kar || 0) < enDusuk - 1e-9) : kalemler.some((x) => toplamIskonto(x.iskonto, ekG) > limit + 1e-9);
+  // en düşük kâr (Yönetim): boşsa sınır yok; yönetici sınırsız
+  const enDusuk = yoneticiMi(k) || db.ayarlar.enDusukKar == null || db.ayarlar.enDusukKar === '' ? null : Number(db.ayarlar.enDusukKar);
+  const limitAsim = maliyetli ? enDusuk != null && kalemlerF.some((x) => (x.kar || 0) < enDusuk - 1e-9) : kalemler.some((x) => toplamIskonto(x.iskonto, ekG) > limit + 1e-9);
   const bitis = sonraGun(new Date().toISOString(), gun);
   const adetToplam = kalemler.reduce((a, x) => a + x.adet, 0);
 
   const ekle = (u) => {
+    if (u.kategori === 'Set' && (u.parcalar || []).length) { // hazır set: parçaları ayrı satır olarak ekler, fiyat ve kampanya her zamanki gibi
+      const parcalar = u.parcalar.map(urunBul).filter((p) => p && p.perakende);
+      if (!parcalar.length) { toast(u.ad + ': ürünler listede yok', 'hata'); return; }
+      parcalar.forEach((p) => ekle(p));
+      toast(`${u.ad}: ${parcalar.length} ürün eklendi`);
+      return;
+    }
     setKalemler((ks) => {
       if (ks.some((x) => x.kod === u.kod)) return ks.map((x) => (x.kod === u.kod ? { ...x, adet: x.adet + 1 } : x));
       return [...ks, hazirla({ kod: u.kod, ad: u.ad, kategori: u.kategori, adet: 1, perakende: u.perakende, ...toptanAl(u), iskonto: u.kategori === 'Set' ? 0 : db.ayarlar.varsayilanIskonto }, null, kar)];
@@ -568,8 +586,8 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const esitle = (farklar) => {
     const m = {};
     if (maliyetli) {
-      const taban = Object.fromEntries(kalemlerF.map((x) => [x.kod, x.taban]));
-      farklar.forEach((f) => { m[f.kalem.kod] = karBul(taban[f.kalem.kod], f.once); });
+      const bul = new Map(kalemlerF.map((x) => [x.kod, x]));
+      farklar.forEach((f) => { const x = bul.get(f.kalem.kod); if (x) m[f.kalem.kod] = karBul(x.taban, f.once + (x.hakedisPay || 0)); });
       setKalemler((ks) => ks.map((x) => (x.kod in m ? { ...x, kar: m[x.kod] } : x)));
     } else {
       farklar.forEach((f) => { m[f.kalem.kod] = f.kalem.iskonto; });
@@ -673,9 +691,9 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
           <div class="kart-govde" style="padding-bottom:14px"><${UrunArama} urunler=${urunler} ekle=${ekle} toptanGor=${toptanGor} baslangic=${demo === 'kod' ? 'EO6' : ''} istek=${aramaIstegi} /></div>
           ${kalemler.length ? html`
             ${maliyetli ? html`<div class="toplu-isk"><span>Tüm satırlara kâr</span>
-                ${[3, 5, 8, 10].map((v) => html`<button class=${'chip' + (hepsi(v) ? ' aktif' : '')} onClick=${() => karHepsi(v)}>${yuzdeSayi(v)}</button>`)}
-                <${IskontoGirdi} deger=${kar} degis=${karHepsi} kucuk enFazla=${50} ad="Kâr" />
-                <small class="fiyat-yontem">Fiyat = (maliyet − kampanya hak edişi) × (1 + kâr)</small>
+                ${[-10, -5, 0, 5].map((v) => html`<button class=${'chip' + (hepsi(v) ? ' aktif' : '')} onClick=${() => karHepsi(v)}>${yuzdeSayi(v)}</button>`)}
+                <${IskontoGirdi} deger=${kar} degis=${karHepsi} kucuk enAz=${KAR_EN_AZ} enFazla=${KAR_EN_FAZLA} ad="Kâr" />
+                <small class="fiyat-yontem">Satır fiyatı = maliyet × (1 + kâr); kampanya hak edişi toplamdan düşülür</small>
               </div>`
               : html`<div class="toplu-isk"><span>Tüm satırlara iskonto</span>
                 ${[0, 5, 8, 10].map((v) => html`<button class=${'chip' + (hepsi(v) ? ' aktif' : '')} onClick=${() => setKalemler((ks) => ks.map((x) => ({ ...x, iskonto: v })))}>${v ? yuzdeSayi(v) : 'Liste'}</button>`)}
@@ -694,9 +712,8 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         ${maliyetli ? html`
           <div class="oz-satir"><span>Liste fiyatı toplamı</span><b>${tl(h.liste)}</b></div>
           <div class="oz-satir"><span>Maliyet</span><b>${tl(h.maliyet)}</b></div>
-          ${h.kampanya ? html`<div class="oz-satir eksi"><span>Kampanya hak edişi</span><b>−${tl(h.kampanya)}</b></div>
-            <div class="oz-satir"><span>Kampanya sonrası maliyet</span><b>${tl(h.maliyet - h.kampanya)}</b></div>` : null}
-          <div class=${'oz-satir arti' + (h.kar < 0 ? ' kirmizi' : '')}><span>Kâr <small class="soluk">maliyet üstü ${yuzde(h.karUstu)}</small></span><b>${h.kar < 0 ? '−' : '+'}${tl(Math.abs(h.kar))}</b></div>`
+          <div class="oz-satir"><span>Ürün fiyatları <small class="soluk">maliyet ${h.ara >= h.maliyet ? '+' : ''}${yuzde(h.maliyet ? h.ara / h.maliyet - 1 : 0)}</small></span><b>${tl(h.ara)}</b></div>
+          ${h.kampanya ? html`<div class="oz-satir eksi"><span>Kampanya (hak ediş)</span><b>−${tl(h.kampanya)}</b></div>` : null}`
         : html`
           <div class="oz-satir"><span>Liste toplamı</span><b>${tl(h.liste)}</b></div>
           <div class="oz-satir eksi"><span>Satır iskontoları</span><b>${h.satirIndirim ? '−' + tl(h.satirIndirim) : tl(0)}</b></div>
@@ -711,6 +728,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         ${toptanGor && h.toptan > 0 && !maliyetli ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (maliyete göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
         ${toptanGor && h.tahmini ? html`<div class="oz-tahmini"><${Ikon} ad="uyari" boyut=${14} /><span>${h.tahmini} üründe toptan fiyatı yok; bu ürünlerde perakende × ${yuzde(toptanOrani())} alındı, ${maliyetli ? 'fiyat ve kâr' : 'kâr'} tahminidir.</span></div>` : null}
         ${toptanGor && h.kampanya ? html`<small class="soluk" style="font-size:11.5px">Müşteriden ${tl(h.genel)} + Siemens'ten hak ediş ${tl(h.kampanya)}.</small>` : null}
+        ${maliyetli && h.maliyet > 0 ? html`<div class="oz-kar"><span>Maliyete göre fark <small>(prim hariç)</small></span><b>${h.kar < 0 ? '−' : '+'}${tl(Math.abs(h.kar))} · ${yuzde(h.karUstu)}</b></div>` : null}
         ${toptanGor && db.katalog.toptanOrnek ? html`<small class="soluk" style="font-size:11.5px">Gerçek toptan henüz yüklenmedi; kâr tahminidir.</small>` : null}
         <div class="ayrac"></div>
         <div class="oz-gec"><label for="gec">Geçerlilik</label>
@@ -718,7 +736,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
           <small>${tarih(bitis)} tarihine kadar geçerli</small></div>
         <label class="alan"><span>Müşteriye not <em>(isteğe bağlı)</em></span>
           <textarea rows="2" placeholder="Ör. Eski cihazınızı teslimatta alıyoruz." value=${not} onInput=${(e) => setNot(e.target.value)}></textarea></label>
-        <div class="yetki-not"><${Ikon} ad="kalkan" boyut=${14} />${maliyetli ? (enDusuk > 0 ? `En düşük kâr ${yuzdeSayi(enDusuk)}; altı yönetici onayına gider` : 'Fiyat maliyet + kârla kurulur; liste fiyatı müşteriye bilgi olarak görünür')
+        <div class="yetki-not"><${Ikon} ad="kalkan" boyut=${14} />${maliyetli ? (enDusuk != null ? `En düşük kâr ${yuzdeSayi(enDusuk)}; altı yönetici onayına gider` : 'Fiyat maliyetten kurulur; liste fiyatı müşteriye bilgi olarak görünür')
           : limit >= 100 ? 'İskonto sınırınız yok (yönetici)' : `İskonto sınırınız ${yuzdeSayi(limit)}; üstü yönetici onayına gider`}</div>
         <button class="btn btn-ana btn-buyuk tam" onClick=${() => olustur(false)}><${Ikon} ad="link" />${limitAsim ? 'Onaya gönder' : 'Teklifi oluştur, link al'}</button>
         <button class="btn tam" onClick=${() => olustur(true)}>Taslak olarak kaydet</button>
@@ -782,7 +800,6 @@ function TeklifDetay({ k, id, yeni }) {
   const adim = db.ayarlar.yuvarlama;
   const h = teklifHesap(t, adim);
   const maliyetli = maliyetModu(t);
-  const paylar = maliyetli ? hakedisPaylari(t.kalemler, t.kampanyalar) : {};
   const kmpKod = kampanyaKodlari(t.kampanyalar);
   const ku = kullaniciBul(db, t.kullaniciId);
   const durum = gercekDurum(t);
@@ -816,7 +833,7 @@ function TeklifDetay({ k, id, yeni }) {
     ${gizli ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>${t.sube} şubesinin teklifi</b><small>Ürünleri, fiyatları ve durumu görebilirsiniz; müşterinin adı ve telefonu yalnız ${t.sube} şubesinde ve yöneticide görünür.</small></div></div>` : null}
 
     ${t.durum === 'onay-bekliyor' ? html`<div class="serit amber"><${Ikon} ad="kilit" /><div><b>Yönetici onayı bekleniyor</b>
-      <small>${maliyetli ? (toptanGor ? `En düşük kâr ${yuzdeSayi(Math.min(...t.kalemler.map((x) => x.kar || 0)))}; sınır ${yuzdeSayi(db.ayarlar.enDusukKar || 0)}.` : 'Kâr en düşük kârın altında.')
+      <small>${maliyetli ? (toptanGor ? `En düşük kâr ${yuzdeSayi(Math.min(...t.kalemler.map((x) => x.kar || 0)))}${db.ayarlar.enDusukKar != null ? `; sınır ${yuzdeSayi(db.ayarlar.enDusukKar)}` : ''}.` : 'Kâr en düşük kârın altında.')
         : `En yüksek toplam iskonto ${yuzdeSayi(maxIsk)}; ${ku ? ku.ad : 'kullanıcı'} için sınır ${yuzdeSayi(ku ? ku.yetki.maxIskonto : 10)}.`} Onaylanınca müşteri linki açılır.</small>
       ${yon ? html`<div class="eylem"><button class="btn btn-ana" onClick=${() => { guncelle((x) => { x.durum = 'gonderildi'; }, `Yönetici onayladı (${k.ad})`); setPaylas(true); }}><${Ikon} ad="onay" boyut=${16} />Onayla, linki aç</button>
         <button class="btn" onClick=${() => guncelle((x) => { x.durum = 'reddedildi'; }, `Yönetici onaylamadı (${k.ad})`)}>Onaylama</button></div>` : null}</div></div>` : null}
@@ -836,28 +853,24 @@ function TeklifDetay({ k, id, yeni }) {
     <div class="detay-izgara">
       <section class="kart">
         <div class="kart-bas"><h3>Ürünler</h3><small>${t.kalemler.length} kalem · ${maliyetli ? 'maliyet + kâr · ' : ''}${iskontoOzeti(t, toptanGor)}</small></div>
-        <div class="tablo-kap"><table class="tablo kalem-tablo"><thead><tr><th>Ürün</th><th class="sag">Adet</th><th class="sag">${maliyetli ? 'Liste fiyatı' : 'Liste · iskonto'}</th><th class="sag">${maliyetli ? 'Birim fiyat' : 'Net birim'}</th><th class="sag">Tutar</th>${toptanGor ? html`<th class="sag gizle-mobil">${maliyetli ? 'Maliyet · kâr' : 'Toptan'}</th>` : null}</tr></thead>
+        <div class="tablo-kap"><table class="tablo kalem-tablo"><thead><tr><th>Ürün</th><th class="sag">Adet</th><th class="sag">${maliyetli ? 'Liste fiyatı' : 'Liste · iskonto'}</th><th class="sag">${maliyetli ? 'Birim fiyat' : 'Net birim'}</th><th class="sag">Tutar</th>${toptanGor ? html`<th class="sag gizle-mobil">${maliyetli ? 'Maliyet · kâr' : 'Maliyet'}</th>` : null}</tr></thead>
           <tbody>${h.satirlar.map((s) => { const u = urunBul(s.kod); return html`<tr>
             <td><div class="urun-hucre"><${UrunGorsel} u=${u || s} boyut=${46} /><div><span class="kod">${s.kod}</span>${kmpKod[s.kod] ? html`<span class="rozet rozet-kampanya" style="margin:3px 0 2px" title=${kmpKod[s.kod].join(', ')}><${Ikon} ad="etiket" boyut=${11} />Kampanyada</span>` : null}${(t.cekler || []).some((c) => c.kod === s.kod) ? html`<span class="rozet rozet-cek" style="margin:3px 0 2px 4px">+${tl(t.cekler.find((c) => c.kod === s.kod).tutar)} çek</span>` : null}<small>${s.ad}</small></div></div></td>
             <td class="sag">${s.adet}</td><td class="sag">${tl(s.perakende)}<small>${maliyetli ? (s.birim < s.perakende ? `liste −${yuzde(1 - s.birim / s.perakende)}` : 'liste fiyatı') : s.iskonto ? yuzdeSayi(s.iskonto) + ' iskonto' : 'iskontosuz'}</small></td>
             <td class="sag">${tl(s.birim)}</td><td class="sag"><b>${tl(s.toplam)}</b></td>
             ${toptanGor ? html`<td class="sag gizle-mobil soluk">${maliyetli
-              ? (s.toptan || s.maliyet ? html`<span class=${s.toptanTahmini ? 'toptan-yok' : ''} title=${s.toptanTahmini ? tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani()) : ''}>${s.toptanTahmini ? '~' : ''}${tl(maliyetAl(s))}${paylar[s.kod] ? html`<small>kampanya −${tl(paylar[s.kod] / s.adet)}</small>` : null}<small>kâr ${yuzdeSayi(s.kar || 0)}</small></span>` : html`<span>—<small>kâr ${yuzdeSayi(s.kar || 0)}</small></span>`)
-              : s.toptan ? (s.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani())}>~${tl(s.toptan)}<small>toptan yok</small></span>` : tl(s.toptan)) : '—'}</td>` : null}</tr>`; })}</tbody></table></div>
+              ? (s.toptan || s.maliyet ? html`<span class=${s.toptanTahmini ? 'toptan-yok' : ''} title=${s.toptanTahmini ? tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani()) : ''}>${s.toptanTahmini ? '~' : ''}${tl(maliyetAl(s))}<small>kâr ${yuzdeSayi(s.kar || 0)}</small></span>` : html`<span>—<small>kâr ${yuzdeSayi(s.kar || 0)}</small></span>`)
+              : s.toptan ? (s.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani())}>~${tl(s.toptan)}<small>toptan yok</small></span>` : tl(maliyetAl(s))) : '—'}</td>` : null}</tr>`; })}</tbody></table></div>
         <div class="toplam-kutu">
           <div class="oz-satir"><span>Liste toplamı</span><b>${tl(h.liste)}</b></div>
-          ${maliyetli ? html`
-            ${h.indirim ? html`<div class="oz-satir eksi"><span>İndirim (liste fiyatına göre)</span><b>−${tl(h.indirim)}</b></div>` : null}
-            ${(t.kampanyalar || []).filter((x) => x.hakedis).map((x) => html`<div class="oz-satir"><span>Kampanya: ${x.ad} <small class="soluk">(fiyata dahil${toptanGor ? `, hak ediş ${tl(x.hakedis)} maliyetten düşüldü` : ''})</small></span><b class="yesil">Kampanyalı</b></div>`)}`
-          : html`
-            ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>Satır iskontoları</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
-            ${(t.kampanyalar || []).filter((x) => x.hakedis).map((x) => html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad} <small class="soluk">(duyurulan ${x.kampanya ? tl(x.kampanya) : '—'}, hak ediş)</small></span><b>−${tl(x.hakedis)}</b></div>`)}`}
+          ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>${maliyetli ? 'Ürün indirimleri (liste fiyatına göre)' : 'Satır iskontoları'}</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
+          ${(t.kampanyalar || []).filter((x) => x.hakedis).map((x) => html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad} <small class="soluk">(duyurulan ${x.kampanya ? tl(x.kampanya) : '—'}, hak ediş)</small></span><b>−${tl(x.hakedis)}</b></div>`)}
           ${(t.kampanyalar || []).filter((x) => x.tur === 'hediye').map((x) => html`<div class="oz-satir"><span>Hediye: ${x.hediyeKod} (${x.ad})</span><b>0 TL</b></div>`)}
           ${t.cekToplam ? html`<div class="oz-cek"><${Ikon} ad="etiket" boyut=${14} /><span>Müşteriye ayrıca <b>${tl(t.cekToplam)}</b> market hediye çeki (${(t.cekler || []).map((c) => c.kod).join(', ')})</span></div>` : null}
           ${t.ekIskonto ? html`<div class="oz-satir eksi"><span>Ek iskonto ${yuzdeSayi(t.ekIskonto)}</span><b>−${tl(h.ekTutar)}</b></div>` : null}
           <div class="oz-genel"><span>Genel toplam</span><b>${tl(h.genel)}</b><small>${db.ayarlar.kdvNotu} · müşterinin kazancı ${tl(h.indirim)} (${yuzde(h.indirimOran)})</small></div>
           ${toptanGor && h.toptan > 0 ? (maliyetli
-            ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : '')}><span>Maliyet ${tl(h.maliyet)}${h.kampanya ? ` − hak ediş ${tl(h.kampanya)}` : ''} · kâr</span><b>${tl(h.kar)} · maliyet üstü ${yuzde(h.karUstu)}</b></div>`
+            ? html`<div class="oz-kar"><span>Maliyet ${tl(h.maliyet)} · fark <small>(hak ediş dahil, prim hariç)</small></span><b>${h.kar < 0 ? '−' : '+'}${tl(Math.abs(h.kar))} · ${yuzde(h.karUstu)}</b></div>`
             : html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (${h.satirlar.some((x) => x.maliyet > 0) ? 'maliyete' : 'toptana'} göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>`) : null}
         ${toptanGor && h.tahmini ? html`<div class="oz-tahmini"><${Ikon} ad="uyari" boyut=${14} /><span>${h.tahmini} üründe toptan fiyatı yok; bu ürünlerde perakende × ${yuzde(toptanOrani())} alındı, kâr tahminidir.</span></div>` : null}
         </div>
@@ -984,11 +997,11 @@ function UrunDetay({ u, toptanGor, kapat }) {
       <div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="seri">${u.kategori}</span>${u.seri ? html`<span class="seri">${u.seri}</span>` : null}${u.stokNot ? html`<span class="rozet rozet-amber">${u.stokNot}</span>` : null}</div>
         <div style="display:flex;gap:22px;margin-top:14px;flex-wrap:wrap">
-          <div><small class="soluk">Perakende</small><div style="font-size:22px;font-weight:800">${tl(u.perakende)}</div></div>
-          ${toptanGor ? (() => { const tp = toptanAl(u); return html`<div><small class="soluk">Toptan</small><div style="font-size:22px;font-weight:700;color:var(${tp.toptanTahmini ? '--amber' : '--muted'})">${tp.toptanTahmini ? '~' : ''}${tl(tp.toptan)}</div>${tp.toptanTahmini ? html`<small class="toptan-yok">Toptan fiyatı yok (${tp.toptanNeden}) · perakende × ${yuzde(toptanOrani())}</small>` : html`<small class="soluk">Maliyet ${tl(tp.maliyet)} (montaj farkı ve lojistikle)</small>`}</div>`; })() : null}
+          <div><small class="soluk">${u.kategori === 'Set' ? 'Liste fiyatı toplamı' : 'Perakende'}</small><div style="font-size:22px;font-weight:800">${tl(u.perakende)}</div></div>
+          ${toptanGor ? (() => { const tp = urunMaliyet(u); return html`<div><small class="soluk">Maliyet</small><div style="font-size:22px;font-weight:700;color:var(${tp.toptanTahmini ? '--amber' : '--teal-700'})">${tp.toptanTahmini ? '~' : ''}${tl(tp.maliyet)}</div>${tp.toptanTahmini ? html`<small class="toptan-yok">${tp.toptanNeden || 'Toptan fiyatı yok'} · perakende × ${yuzde(toptanOrani())}</small>` : html`<small class="soluk">Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik</small>`}</div>`; })() : null}
           ${u.setAvantaj ? html`<div><small class="soluk">Set avantajı</small><div style="font-size:22px;font-weight:700;color:var(--green)">${tl(u.setAvantaj)}</div></div>` : null}
         </div>
-        ${parcalar.length ? html`<h4>Set içeriği</h4><div style="display:grid;gap:8px">${parcalar.map((p) => html`<div class="urun-hucre"><${UrunGorsel} u=${p} boyut=${44} /><div><span class="kod">${p.kod}</span><small>${p.ad}</small></div></div>`)}</div>` : null}
+        ${parcalar.length ? html`<p class="ipucu" style="margin-top:12px">Teklife eklenince setin ürünleri ayrı satır olarak girer; fiyat maliyet ve kârla, kampanya kendiliğinden uygulanır.</p><h4>Set içeriği</h4><div style="display:grid;gap:8px">${parcalar.map((p) => html`<div class="urun-hucre"><${UrunGorsel} u=${p} boyut=${44} /><div><span class="kod">${p.kod}</span><small>${p.ad}</small></div></div>`)}</div>` : null}
         ${(u.ozellik || []).length && !parcalar.length ? html`<h4>Teknik özellikler</h4><div class="ozellik-tablo">${u.ozellik.map(([a, b]) => html`<span>${a}</span><b>${b}</b>`)}</div>` : null}
         ${(u.oneCikan || []).length ? html`<h4>Öne çıkanlar</h4><ul class="one-cikan">${u.oneCikan.map((o) => html`<li><${Ikon} ad="onay" boyut=${15} /><span><b>${o.baslik}</b><small>${o.detay}</small></span></li>`)}</ul>` : null}
         ${u.kategori !== 'Set' && u.gorsel ? html`<p style="margin-top:16px"><a class="btn btn-mini" href=${'https://www.siemens-home.bsh-group.com/tr/tr/product/' + u.kod} target="_blank" rel="noopener"><${Ikon} ad="dis" boyut=${13} />Siemens sayfası</a></p>` : null}
@@ -1014,15 +1027,15 @@ function Urunler({ k, yukleAc }) {
   const toptanGor = yoneticiMi(k) || k.yetki.toptanGor;
   const urunler = db.katalog.urunler.filter((u) => u.perakende && !u.pasif);
   const katlar = kategoriler(urunler);
-  const toptansiz = urunler.filter((u) => toptanAl(u).toptanTahmini);
+  const toptansiz = urunler.filter((u) => u.kategori !== 'Set' && toptanAl(u).toptanTahmini);
   // aramada en uygun önce; aramasız listede ürün grubu sırası (Buzdolabı, Dondurucu, …), grup içinde koda göre
   const tumListe = q ? urunAra(urunler, q, kat === 'toptansiz' ? null : kat, 999)
     : urunler.filter((u) => !kat || kat === 'toptansiz' || u.kategori === kat).sort((a, b) => kategoriSira(a.kategori) - kategoriSira(b.kategori) || a.kod.localeCompare(b.kod));
-  const liste = kat === 'toptansiz' ? tumListe.filter((u) => toptanAl(u).toptanTahmini) : tumListe;
+  const liste = kat === 'toptansiz' ? tumListe.filter((u) => u.kategori !== 'Set' && toptanAl(u).toptanTahmini) : tumListe;
   const s = db.katalog.surum;
   const din = db.katalog.dinamik || {};
   return html`<div>
-    <div class="sayfa-bas"><div><h1>Fiyat listesi</h1><p>Tekliflerde kullanılan toptan ve perakende fiyatlar</p></div>
+    <div class="sayfa-bas"><div><h1>Fiyat listesi</h1><p>Tekliflerde kullanılan maliyet ve perakende fiyatlar; maliyet = toptan − montaj fiyat farkı + lojistik</p></div>
       <div class="eylemler"><button class="btn" onClick=${() => sablonIndir(db.katalog.urunler)}><${Ikon} ad="indir" boyut=${16} />Listeyi indir (CSV)</button>
         ${yukleyebilir ? html`<button class="btn btn-ana" onClick=${() => setYukle(true)}><${Ikon} ad="yukle" boyut=${16} />Yeni liste yükle</button>` : null}</div></div>
     <section class="kart liste-kart">
@@ -1046,13 +1059,13 @@ function Urunler({ k, yukleAc }) {
         ${katlar.map((c) => html`<${KatKutu} key=${c} ikon=${kategoriIkon(c)} ad=${kategoriKisa(c)} sayi=${urunler.filter((u) => u.kategori === c).length} aktif=${kat === c} tikla=${() => setKat(kat === c ? null : c)} />`)}
         ${toptanGor && toptansiz.length ? html`<${KatKutu} ikon="uyari" ad="Toptanı yok" sayi=${toptansiz.length} ton="amber" aktif=${kat === 'toptansiz'} tikla=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')} />` : null}
       </div>
-      <div class="tablo-kap"><table class="tablo"><thead><tr><th>Ürün</th><th class="gizle-mobil">Kategori</th>${toptanGor ? html`<th class="sag">Toptan</th>` : null}<th class="sag">Perakende</th>${toptanGor ? html`<th class="sag gizle-mobil">Marj</th>` : null}</tr></thead>
-        <tbody>${liste.map((u) => { const tp = toptanAl(u); const marj = tp.toptan ? (u.perakende - tp.toptan) / u.perakende : null; return html`<tr class="tik" onClick=${() => setDetay(u)}>
+      <div class="tablo-kap"><table class="tablo"><thead><tr><th>Ürün</th><th class="gizle-mobil">Kategori</th>${toptanGor ? html`<th class="sag">Maliyet</th>` : null}<th class="sag">Perakende</th>${toptanGor ? html`<th class="sag gizle-mobil">Marj</th>` : null}</tr></thead>
+        <tbody>${liste.map((u) => { const tp = urunMaliyet(u); const marj = tp.maliyet ? (u.perakende - tp.maliyet) / u.perakende : null; return html`<tr class="tik" onClick=${() => setDetay(u)}>
           <td><div class="urun-hucre"><${UrunGorsel} u=${u} boyut=${48} /><div><span class="kod">${u.kod}</span><small>${u.ad}</small></div></div></td>
           <td class="gizle-mobil"><span class="seri">${kategoriKisa(u.kategori)}</span></td>
-          ${toptanGor ? html`<td class="sag soluk">${tp.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(tp.toptanNeden, toptanOrani())}>~${tl(tp.toptan)}<small>${tp.toptanNeden}</small></span>` : html`<span>${tl(tp.toptan)}${Math.abs(tp.maliyet - tp.toptan) >= 1 ? html`<small>maliyet ${tl(tp.maliyet)}</small>` : null}</span>`}</td>` : null}
+          ${toptanGor ? html`<td class="sag">${tp.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(tp.toptanNeden, toptanOrani())}>~${tl(tp.maliyet)}<small>${tp.toptanNeden}</small></span>` : html`<span><b class="maliyet-sayi">${tl(tp.maliyet)}</b>${Math.abs(tp.maliyet - tp.toptan) >= 1 ? html`<small class="soluk">toptan ${tl(tp.toptan)}</small>` : null}</span>`}</td>` : null}
           <td class="sag"><b>${tl(u.perakende)}</b></td>
-          ${toptanGor ? html`<td class="sag gizle-mobil"><span class=${'marj ' + (marj == null ? '' : tp.toptanTahmini ? 'gri' : marj < 0.08 ? 'amber' : 'yesil')} title=${tp.toptanTahmini ? 'Tahmini toptanla' : ''}>${marj == null ? '—' : (tp.toptanTahmini ? '~' : '') + yuzde(marj)}</span></td>` : null}</tr>`; })}</tbody></table></div>
+          ${toptanGor ? html`<td class="sag gizle-mobil"><span class=${'marj ' + (marj == null ? '' : tp.toptanTahmini ? 'gri' : marj < 0.08 ? 'amber' : 'yesil')} title=${tp.toptanTahmini ? 'Tahmini toptanla' : 'Perakendenin maliyete göre payı'}>${marj == null ? '—' : (tp.toptanTahmini ? '~' : '') + yuzde(marj)}</span></td>` : null}</tr>`; })}</tbody></table></div>
       ${!liste.length ? html`<${Bos} ikon="kutu" baslik="Ürün bulunamadı" />` : null}
     </section>
     ${detay ? html`<${UrunDetay} u=${detay} toptanGor=${toptanGor} kapat=${() => setDetay(null)} />` : null}
@@ -1280,9 +1293,9 @@ function Yonetim({ k }) {
     <section class="kart" style="margin-bottom:18px">
       <div class="kart-bas"><h3>Teklif kuralları</h3><small>Bütün şubeler için geçerli</small></div>
       <div class="kart-govde"><div class="ayar-izgara">
-        <label class="alan"><span>Teklif fiyatı</span><select value=${A.fiyatModu || 'maliyet'} onChange=${(e) => ay((x) => { x.fiyatModu = e.target.value; })}><option value="maliyet">Maliyet + kâr</option><option value="perakende">Perakende − iskonto</option></select><small>Maliyet + kâr: (toptan − montaj farkı + lojistik − kampanya hak edişi) × (1 + kâr). Liste fiyatı müşteriye bilgi olarak görünür.</small></label>
-        <label class="alan"><span>Varsayılan kâr (%)</span><input value=${A.varsayilanKar != null ? String(A.varsayilanKar).replace('.', ',') : '5'} inputmode="decimal" onChange=${(e) => ay((x) => { x.varsayilanKar = sayiAl(e.target.value, 0, 50); })} /><small>Maliyet + kâr teklifinde yeni ürüne uygulanır; satış yapan teklifte değiştirir.</small></label>
-        <label class="alan"><span>En düşük kâr (%)</span><input value=${String(A.enDusukKar || 0).replace('.', ',')} inputmode="decimal" onChange=${(e) => ay((x) => { x.enDusukKar = sayiAl(e.target.value, 0, 50); })} /><small>Bunun altındaki kârla hazırlanan teklif yönetici onayına gider. 0: onay istenmez.</small></label>
+        <label class="alan"><span>Teklif fiyatı</span><select value=${A.fiyatModu || 'maliyet'} onChange=${(e) => ay((x) => { x.fiyatModu = e.target.value; })}><option value="maliyet">Maliyet + kâr</option><option value="perakende">Perakende − iskonto</option></select><small>Maliyet + kâr: satır fiyatı (toptan − montaj farkı + lojistik) × (1 + kâr), kampanya hak edişi toplamdan düşülür. Liste fiyatı müşteriye bilgi olarak görünür.</small></label>
+        <label class="alan"><span>Varsayılan kâr (%)</span><input value=${String(A.varsayilanKar != null ? A.varsayilanKar : -10).replace('.', ',').replace('-', '−')} inputmode="text" onChange=${(e) => ay((x) => { x.varsayilanKar = sayiAl(e.target.value.replace('−', '-'), KAR_EN_AZ, KAR_EN_FAZLA); })} /><small>Yeni teklifte satırlara uygulanır; eksi değer maliyetin altı (−10 = maliyet × 0,90, Şeref'in Aralık listesi). Satış yapan teklifte değiştirir.</small></label>
+        <label class="alan"><span>En düşük kâr (%)</span><input value=${A.enDusukKar == null || A.enDusukKar === '' ? '' : String(A.enDusukKar).replace('.', ',').replace('-', '−')} placeholder="Sınır yok" inputmode="text" onChange=${(e) => ay((x) => { const v = e.target.value.trim().replace('−', '-'); x.enDusukKar = v === '' ? null : sayiAl(v, KAR_EN_AZ, KAR_EN_FAZLA); })} /><small>Bunun altındaki kârla hazırlanan teklif yönetici onayına gider (ör. −12). Boş: onay istenmez.</small></label>
         <label class="alan"><span>Varsayılan iskonto (%)</span><input value=${A.varsayilanIskonto} inputmode="decimal" onChange=${(e) => ay((x) => { x.varsayilanIskonto = sayiAl(e.target.value, 0, 50); })} /><small>Perakende − iskonto teklifinde yeni eklenen ürüne otomatik uygulanır.</small></label>
         <label class="alan"><span>Fiyat yuvarlama</span><select value=${A.yuvarlama} onChange=${(e) => ay((x) => { x.yuvarlama = Number(e.target.value); })}><option value="1">1 TL</option><option value="10">10 TL (aşağı)</option><option value="100">100 TL (aşağı)</option></select><small>21.990 × %5 → 20.890 (Excel'inizdeki gibi)</small></label>
         <label class="alan"><span>Teklif geçerliliği (gün)</span><input value=${A.gecerlilikGun} inputmode="numeric" onChange=${(e) => ay((x) => { x.gecerlilikGun = sayiAl(e.target.value, 1, 90); })} /></label>

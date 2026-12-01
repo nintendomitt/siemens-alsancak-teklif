@@ -1,6 +1,6 @@
 // Ortak arayüz parçaları
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=17';
+import { SUBE_RENK, DURUMLAR, gercekDurum, basHarf, urunBul, sayiOku } from './temel.js?v=18';
 
 const IKON = {
   ev: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -141,8 +141,9 @@ export function Adet({ deger, degis }) {
     <button onClick=${() => degis(Math.min(99, deger + 1))} aria-label="Arttır"><${Ikon} ad="arti" boyut=${15} /></button>
   </div>`;
 }
-const isFmt = (x) => String(Math.round((x || 0) * 100) / 100).replace('.', ',');
-export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60, ad = 'İskonto' }) {
+const isFmt = (x) => String(Math.round((x || 0) * 100) / 100).replace('.', ',').replace('-', '−');
+// enAz < 0 ise eksi yazılabilir (kâr: −10 = maliyetin %10 altı); telefonda eksi tuşu için tam klavye açılır
+export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60, enAz = 0, ad = 'İskonto' }) {
   const [metin, setMetin] = useState(isFmt(deger));
   const ref = useRef(null);
   useEffect(() => {
@@ -150,14 +151,15 @@ export function IskontoGirdi({ deger, degis, kucuk, enFazla = 60, ad = 'İskonto
     if (Math.abs((isNaN(n) ? 0 : n) - (deger || 0)) > 1e-9) setMetin(isFmt(deger));
   }, [deger]);
   const yaz = (e) => {
-    const v = e.target.value.replace(/[^\d.,]/g, '').slice(0, 5);
+    const eksi = enAz < 0 && /^\s*[-−]/.test(e.target.value);
+    const v = (eksi ? '-' : '') + e.target.value.replace(/[^\d.,]/g, '').slice(0, 5);
     setMetin(v);
     const n = sayiOku(v);
-    if (!isNaN(n)) degis(Math.max(0, Math.min(enFazla, n)));
+    if (!isNaN(n)) degis(Math.max(enAz, Math.min(enFazla, n)));
     else if (v === '') degis(0);
   };
   return html`<label class=${'isk' + (kucuk ? ' kucuk' : '') + (ad !== 'İskonto' ? ' kar' : '')} title=${ad + ' oranı'}>
-    <b>%</b><input ref=${ref} inputmode="decimal" value=${metin} onInput=${yaz} onFocus=${(e) => e.target.select()}
+    <b>%</b><input ref=${ref} inputmode=${enAz < 0 ? 'text' : 'decimal'} value=${metin} onInput=${yaz} onFocus=${(e) => e.target.select()}
       onBlur=${() => setMetin(isFmt(deger))} aria-label=${ad + ' yüzdesi'} />
   </label>`;
 }
