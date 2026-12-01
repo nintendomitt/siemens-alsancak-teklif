@@ -1,9 +1,38 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay } from './temel.js?v=15';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=15';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay } from './temel.js?v=16';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=16';
+import { TAKSIT } from './taksit.js?v=16';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
+const farkYaz = (f) => '%' + (f * 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// kart programına göre taksit tablosu (dinamik listenin banka oranları, js/taksit.js). Mağazaya bankanın komisyonundan sonra
+// peşin tutar kalır: toplam = peşin ÷ (1 − oran). Tek çekim peşin fiyatına, vade farksız (kalın çerçeve).
+export function TaksitTablosu({ tutar }) {
+  const [sec, setSec] = useState(0);
+  const programlar = (TAKSIT && TAKSIT.programlar) || [];
+  if (!(tutar > 0) || !programlar.length) return null;
+  const pr = programlar[Math.min(sec, programlar.length - 1)];
+  const satirlar = [{ n: 1, toplam: Math.round(tutar), fark: 0 }].concat(Object.entries(pr.oranlar).map(([n, r]) => {
+    const toplam = Math.round(tutar / (1 - r));
+    return { n: Number(n), toplam, fark: toplam / tutar - 1 };
+  }));
+  return html`<section class="taksit">
+    <h2 class="mt-baslik">Taksit seçenekleri <small>Kartınızın programını seçin</small></h2>
+    <div class="taksit-kartlar" role="tablist" aria-label="Kart programı">${programlar.map((x, i) => html`<button key=${x.ad} role="tab" aria-selected=${i === sec} class=${'taksit-kart' + (i === sec ? ' secili' : '')} onClick=${() => setSec(i)}>${x.ad}</button>`)}</div>
+    <div class="taksit-kap"><table class="taksit-tablo">
+      <thead><tr><th>Taksit</th><th class="sag">Vade farkı</th><th class="sag">Aylık</th><th class="sag">Toplam</th></tr></thead>
+      <tbody>${satirlar.map((s) => html`<tr key=${s.n} class=${s.fark === 0 ? 'farksiz' : ''}>
+        <td>${s.n === 1 ? 'Tek çekim' : s.n + ' taksit'}</td>
+        <td class="sag">${s.fark === 0 ? 'Vade farksız' : farkYaz(s.fark)}</td>
+        <td class="sag">${s.n === 1 ? '—' : tl(s.toplam / s.n)}</td>
+        <td class="sag"><b>${tl(s.toplam)}</b></td>
+      </tr>`)}</tbody>
+    </table></div>
+    <p class="taksit-not">${pr.banka ? pr.banka + ' · ' : ''}${pr.ad} kartlarla ${TAKSIT.ay} banka oranları. Ödeme günündeki banka oranları geçerlidir.</p>
+  </section>`;
+}
 
 function UrunSayfasi({ s, kapat }) {
   const u = s.u;
@@ -105,6 +134,7 @@ export function MusteriTeklif({ paket, onizleme }) {
         <div class="oz-genel"><span>Ödenecek tutar</span><b>${tl(h.genel)}</b><small>${(d && d.ayarlar.kdvNotu) || 'Fiyatlara KDV dahildir.'}</small></div>
       </section>
       ${p.n ? html`<section class="mt-not"><${Ikon} ad="mesaj" boyut=${18} /><div><b>Mağazanın notu</b><p>${p.n}</p></div></section>` : null}
+      <${TaksitTablosu} tutar=${h.genel} />
       <section class="mt-hizmet">
         <div><${Ikon} ad="kamyon" /><span>Ücretsiz teslimat</span></div>
         <div><${Ikon} ad="anahtar" /><span>Ücretsiz montaj</span></div>

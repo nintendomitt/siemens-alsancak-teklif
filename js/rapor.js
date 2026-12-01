@@ -3,8 +3,8 @@ import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import {
   SUBELER, tl, sayi, yuzde, tarih, hesapla, useDb, gorunurTeklifler, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul,
-} from './temel.js?v=15';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=15';
+} from './temel.js?v=16';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=16';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

@@ -6,11 +6,11 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
-} from './temel.js?v=15';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=15';
-import { MusteriTeklif } from './musteri.js?v=15';
-import { ListeYukle, sablonIndir } from './yukle.js?v=15';
-import { Raporlar } from './rapor.js?v=15';
+} from './temel.js?v=16';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=16';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=16';
+import { ListeYukle, sablonIndir } from './yukle.js?v=16';
+import { Raporlar } from './rapor.js?v=16';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -780,6 +780,7 @@ function TeklifDetay({ k, id, yeni }) {
           ${toptanGor && h.toptan > 0 ? html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (toptana göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>` : null}
         ${toptanGor && h.tahmini ? html`<div class="oz-tahmini"><${Ikon} ad="uyari" boyut=${14} /><span>${h.tahmini} üründe toptan fiyatı yok; bu ürünlerde perakende × ${yuzde(toptanOrani())} alındı, kâr tahminidir.</span></div>` : null}
         </div>
+        <div class="taksit-ic"><${TaksitTablosu} tutar=${h.genel} /></div>
       </section>
       <div class="detay-sag">
         <section class="kart"><div class="kart-govde" style="display:grid;gap:12px">

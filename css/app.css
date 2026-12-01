@@ -903,3 +903,23 @@ small.toptan-yok { display: block; font-weight: 600; }
 form.giris-kart .alan { margin-bottom: 12px; }
 form.giris-kart .uyari-satir { margin-bottom: 12px; }
 form.giris-kart .btn { margin-top: 6px; }
+
+/* Taksit tablosu: müşteri sayfası ve teklif ayrıntısı. Vade farksız satır kalın çerçeveli. */
+.taksit { margin-top: 18px; }
+.taksit-ic { padding: 4px 18px 18px; border-top: 1px solid var(--line-2); }
+.taksit-ic .taksit { margin-top: 12px; }
+.taksit-kartlar { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 2px 12px; }
+.taksit-kart { border: 1px solid var(--line); background: #fff; color: var(--ink-2); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.taksit-kart:hover { border-color: var(--teal-100); background: var(--teal-50); }
+.taksit-kart.secili { background: var(--teal); border-color: var(--teal); color: #fff; }
+.taksit-kap { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px; overflow-x: auto; }
+.taksit-tablo { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.taksit-tablo th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.taksit-tablo td { padding: 9px 10px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.taksit-tablo tbody tr:last-child td { border-bottom: 0; }
+.taksit-tablo .sag { text-align: right; }
+.taksit-tablo tr.farksiz td { border-top: 2.5px solid var(--teal); border-bottom: 2.5px solid var(--teal); background: var(--teal-50); color: var(--teal-700); font-weight: 700; }
+.taksit-tablo tr.farksiz td:first-child { border-left: 2.5px solid var(--teal); border-radius: 10px 0 0 10px; }
+.taksit-tablo tr.farksiz td:last-child { border-right: 2.5px solid var(--teal); border-radius: 0 10px 10px 0; }
+.taksit-not { font-size: 12px; color: var(--muted); margin: 8px 4px 0; line-height: 1.45; }
+@media (max-width: 420px) { .taksit-tablo { font-size: 13px; } .taksit-tablo th, .taksit-tablo td { padding: 8px 6px; } }
