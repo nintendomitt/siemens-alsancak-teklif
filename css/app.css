@@ -943,3 +943,7 @@ form.giris-kart .btn { margin-top: 6px; }
 @keyframes mt-don { to { transform: rotate(360deg); } }
 @media (max-width: 640px) { .fiyat-yontem { flex-basis: 100%; margin-left: 0; } }
 .maliyet-sayi { font-weight: 700; color: var(--teal-700); }
+.btn-tehlike-cizgi { color: var(--red); border-color: #F2C9C4; }
+.btn-tehlike-cizgi:hover { background: var(--red-50); }
+.surum-serit { margin-bottom: 14px; }
+.serit.teal { background: var(--teal-50); color: var(--teal-700); border: 1px solid var(--teal-100); }

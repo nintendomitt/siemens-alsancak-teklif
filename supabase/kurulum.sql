@@ -16,6 +16,7 @@
 --    maliyetten kurulur: satır fiyatı maliyet × (1 + kâr) (kâr eksi olabilir), kampanya hak edişi toplamdan düşülür. Teklif anındaki
 --    maliyet teklif_toptan.maliyetler'de durur.
 --  * Kısa müşteri linki (#/k/<teklif>.<anahtar>): müşteri sayfası teklifi musteri_paket ile okur; toptan, maliyet ve kâr dönmez.
+--  * Net toptan (fiyat_taban) bütün onaylı kullanıcılara açıktır: teklif fiyatı ondan iskontoyla kurulur. Teklifi yalnız yönetici siler.
 
 -- 1. kullanıcı profili ve davet ------------------------------------------------------------------
 create extension if not exists pgcrypto with schema extensions;  -- şifre verme için (Supabase'de zaten kurulu)
@@ -431,3 +432,15 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke all on function public.musteri_paket(text, text) from public;
 grant execute on function public.musteri_paket(text, text) to anon, authenticated;
+
+-- 9. net toptan bütün kullanıcılara ------------------------------------------------------------------
+-- Teklif fiyatı net toptandan (toptan − montaj fiyat farkı + lojistik) iskontoyla kurulur (Şeref, 2 Ara 2026: "bütün fiyatlar
+-- toptan %0 ile gelsin, iskontoyu arkadaşlar girsin"). Toptanı göremeyen satış danışmanı da fiyatı kurabilsin diye net toptan
+-- bütün onaylı kullanıcılara açılır; toptanın kendisi, montaj farkı ve lojistik (fiyat_toptan) yalnız yetkilide kalır.
+create or replace function public.fiyat_taban()
+returns table (kod text, taban numeric) language sql stable security definer set search_path = public as $$
+  select f.kod, f.toptan - f.montaj_ff + f.lojistik from public.fiyat_toptan f where public.onayli_mi() order by f.kod
+$$;
+revoke all on function public.fiyat_taban() from public, anon;
+grant execute on function public.fiyat_taban() to authenticated;
+
