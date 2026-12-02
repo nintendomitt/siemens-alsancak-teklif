@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=19';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=19';
+import { DEMO_KATALOG } from './katalog.js?v=20';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=20';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -84,7 +84,12 @@ export function toptanNedenYaz(n) {
 // ürünün teklife girecek toptanı ve net toptanı (maliyet): { toptan, maliyet, toptanTahmini, toptanNeden? }
 // Net toptan = toptan − montaj fiyat farkı + lojistik: bütün kullanıcılara gelir (fiyat_taban), toptanın kendisi yalnız yetkiliye
 // (fiyat_toptan). Toptanı olmayan üründe ikisi de tahmindir (perakende × oran).
+// Özel fiyat listesindeki üründe (kampanyalı ürün, EX stok) taban listedeki fiyattır; toptan dinamik listeden, orada yoksa (EX,
+// toptanı boş ürün) listedeki fiyat (veritabanının teklif anı kaydıyla aynı).
 export function toptanAl(u, oran) {
+  if (u && u.ozel && u.ozel.fiyat > 0) {
+    return { toptan: u.toptan > 0 ? u.toptan : u.ozel.fiyat, maliyet: u.ozel.fiyat, toptanTahmini: false, toptanNeden: undefined };
+  }
   if (u && !u.toptanYok && (u.toptan > 0 || u.maliyet > 0)) return { toptan: u.toptan > 0 ? u.toptan : undefined, maliyet: u.maliyet > 0 ? u.maliyet : u.toptan, toptanTahmini: false };
   const o = oran > 0 ? oran : toptanOrani();
   const t = Math.round(((u && u.perakende) || 0) * o);
@@ -284,6 +289,49 @@ function tabanUygula(d, satirlar) {
 async function tabanCek() {
   try { const { data, error } = await sb.rpc('fiyat_taban'); return error ? [] : (data || []); } catch (e) { return []; }
 }
+// Özel fiyat listeleri (Şeref'in dinamik listesindeki "KAHVE SÜPÜRGE KAMP" ve "EX Liste" sayfaları; her ay toptanla yüklenir,
+// bütün onaylı kullanıcılar okur). Tablo yoksa (eski kurulum) boş döner.
+async function ozelCek() {
+  try { return await hepsiniCek(() => sb.from('ozel_fiyat').select('kod,liste,urun_kod,ad,kategori,perakende,fiyat,web,adet,aciklama,ay').order('kod')); } catch (e) { return []; }
+}
+// Kampanyalı ürün kendi koduyla kalır, teklif fiyatı kampanyalı fiyattan kurulur (katalogda pasifse açılır). EX listesindeki ürün
+// ayrı bir üründür ("<kod>-EX"): ad, görsel ve özellikler asıl üründen, fiyat, liste fiyatı ve stok EX listesinden.
+// Özel fiyatlı ürün başka kampanyaya (hak ediş, hediye, çek) girmez, kampanya eşiğine sayılmaz (kampanyaHesapla).
+function ozelUygula(d, satirlar) {
+  const urunler = d.katalog.urunler;
+  const bul = new Map(urunler.map((u) => [u.kod, u]));
+  const sayi_ = (v) => (v == null || v === '' ? null : Number(v));
+  for (const r of satirlar) {
+    const fiyat = sayi_(r.fiyat);
+    if (!(fiyat > 0) || !r.kod) continue;
+    const per = sayi_(r.perakende) > 0 ? sayi_(r.perakende) : null;
+    const ozel = { liste: r.liste, fiyat, adet: sayi_(r.adet), web: sayi_(r.web) > 0 ? sayi_(r.web) : null, aciklama: r.aciklama || '', ay: r.ay || '' };
+    if (r.liste === 'kampanya') {
+      let u = bul.get(r.kod);
+      if (!u) {
+        u = { kod: r.kod, ad: r.ad || r.kod, kategori: r.kategori || kategoriTahmin(r.kod), seri: '', gorsel: null, ozellik: [], oneCikan: [], kaynak: 'ozel', perakende: null, toptan: null };
+        urunler.push(u); bul.set(u.kod, u);
+      }
+      u.ozel = ozel;
+      if (!(u.perakende > 0)) u.perakende = per || fiyat;
+      delete u.pasif;
+    } else if (r.liste === 'ex') {
+      const asil = bul.get(r.urun_kod) || {};
+      const u = { kod: r.kod, asilKod: r.urun_kod, ad: asil.ad || r.ad || r.urun_kod, kategori: asil.kategori || r.kategori || kategoriTahmin(r.urun_kod),
+        seri: asil.seri || '', gorsel: asil.gorsel || null, ozellik: asil.ozellik || [], oneCikan: asil.oneCikan || [], kaynak: 'ozel',
+        perakende: per || (asil.perakende > 0 ? asil.perakende : fiyat), toptan: null, maliyet: fiyat, ozel };
+      if (bul.has(u.kod)) Object.assign(bul.get(u.kod), u); else { urunler.push(u); bul.set(u.kod, u); }
+    }
+  }
+  d.katalog.ozelVar = urunler.some((u) => u.ozel);
+}
+// teklif satırının özel fiyat listesi (kampanya, ex) ya da undefined: satıra yazılır, müşteri linki ve teklif ekranı bunu gösterir
+export const ozelListe = (u) => (u && u.ozel ? u.ozel.liste : undefined);
+// görsel ve ad için ürün: EX satırı ("<kod>-EX") listeden kalkmışsa asıl ürün
+export const urunGorunum = (kod) => urunBul(kod) || (/-EX$/.test(String(kod)) ? urunBul(String(kod).slice(0, -3)) : undefined);
+// satır özel fiyatlı mı: satıra yazılmış liste (teklif anı) ya da ürünün bugünkü listesi
+// teklif satırı özel fiyatlı mı: satırın kendi işaretine bakılır (ürün sonradan listeye girdiyse eski satır net toptanla kalır)
+export const ozelSatirMi = (x) => !!(x && x.liste);
 // teklif toptanı kaydı olmayan kalemler (eski teklif ya da toptan yetkisi olmayan birinin eklediği ürün): güncel listeden
 function toptanTamamla(d) {
   const bul = new Map(d.katalog.urunler.map((u) => [u.kod, u]));
@@ -335,7 +383,7 @@ function ayarlariUygula(d, satirlar) {
   }
 }
 async function veriCek(uid) {
-  const [pr, ay, tk, ms, ft, tt, tb] = await Promise.all([
+  const [pr, ay, tk, ms, ft, tt, tb, oz] = await Promise.all([
     hepsiniCek(() => sb.from('profil').select('*').order('olusturma')),
     hepsiniCek(() => sb.from('ayar').select('*')),
     hepsiniCek(() => sb.from('teklif').select('*').order('olusturma')),
@@ -343,6 +391,7 @@ async function veriCek(uid) {
     hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan,montaj_ff,lojistik').order('kod')),
     hepsiniCek(() => sb.from('teklif_toptan').select('*')),
     tabanCek(),
+    ozelCek(),
   ]);
   const d = bosDb();
   d.oturum = uid;
@@ -352,6 +401,7 @@ async function veriCek(uid) {
   ayarlariUygula(d, ay);
   fiyatToptanUygula(d, ft);
   tabanUygula(d, tb);
+  ozelUygula(d, oz);
   const mm = new Map(ms.map((m) => [m.teklif_id, m]));
   const tpm = new Map(tt.map((x) => [x.teklif_id, x]));
   d.teklifler = tk.map((r) => teklifKur(r, mm.get(r.id), tpm.get(r.id)));
@@ -588,8 +638,8 @@ export function urunAra(urunler, q, kategori, limit = 8) {
 }
 export function benzerUrunler(urunler, u, limit = 6) {
   const ortak = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
-  return urunler
-    .filter((x) => x.kod !== u.kod && x.kategori === u.kategori && x.perakende && !x.pasif)
+  return urunler // EX stok ürünü seçeneklerde çıkmaz (aramada "EX stok" süzgeciyle bulunur)
+    .filter((x) => x.kod !== u.kod && x.kategori === u.kategori && x.perakende && !x.pasif && !(x.ozel && x.ozel.liste === 'ex'))
     .map((x) => [ortak(x.kod, u.kod), x])
     .sort((a, b) => b[0] - a[0] || a[1].perakende - b[1].perakende)
     .slice(0, limit)
@@ -622,8 +672,9 @@ export function kodUyar(kod, desenler) {
     return d.endsWith('*') ? k.startsWith(d.slice(0, -1)) : k === d;
   });
 }
+// özel fiyatlı ürün (kampanyalı fiyat, EX stok) başka kampanyaya girmez
 export function slotUyar(slot, u) {
-  if (!u || u.kategori === 'Set') return false;
+  if (!u || u.kategori === 'Set' || u.ozel) return false;
   if ((slot.kategoriler || []).length && !slot.kategoriler.includes(u.kategori)) return false;
   if ((slot.haric || []).length && kodUyar(u.kod, slot.haric)) return false;
   const kodlu = (slot.kodlar || []).length;
@@ -639,17 +690,21 @@ export function kampanyaDurumu(k, iso) {
   return 'aktif';
 }
 export function kampanyaHesapla(kalemler, kampanyalar, iso) {
-  // tutar eşikli kampanya (ör. 150.000 TL beyaz eşya alana kahve makinesi): ilgili ürünlerin satır iskontolu tutarı eşiği geçmeli
+  // tutar eşikli kampanya (ör. 150.000 TL beyaz eşya alana kahve makinesi): ilgili ürünlerin satır iskontolu tutarı eşiği geçmeli;
+  // özel fiyatlı satır (kampanyalı ürün, EX stok) eşiğe sayılmaz
   const esikTutari = (k) => kalemler.reduce((a, x) => {
     const kat = k.esik.kategoriler || [];
     const u = urunBul(x.kod) || { kategori: x.kategori };
+    if (ozelSatirMi(x)) return a;
     return kat.length && !kat.includes(u.kategori) ? a : a + (x.fiyat > 0 ? x.fiyat : (x.perakende || 0) * (1 - (x.iskonto || 0) / 100)) * x.adet;
   }, 0);
   const esikTamam = (k) => !k.esik || !k.esik.tutar || esikTutari(k) >= k.esik.tutar;
   const aktif = (kampanyalar || []).filter((k) => kampanyaDurumu(k, iso) === 'aktif' && (k.slotlar || []).length && esikTamam(k));
   const birimler = [];
   kalemler.forEach((x) => {
-    const u = urunBul(x.kod) || { kod: x.kod, kategori: x.kategori, seri: '' };
+    const u0 = urunBul(x.kod) || { kod: x.kod, kategori: x.kategori, seri: '' };
+    // kampanyaya uygunluk satırdan: özel fiyatlı satır girmez; net toptanla fiyatlanmış satır (ürün sonradan listeye girmiş olsa da) girer
+    const u = x.liste ? { ...u0, ozel: u0.ozel || { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0;
     for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
   });
   const deger = (k) => (k.tur === 'hediye' ? ((urunBul(k.hediyeKod) || {}).perakende || 1) / 1000 : (k.hakedis || 0));
@@ -710,7 +765,9 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
       const sl = k.slotlar[eksik[0]];
       // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
       const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
-      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.hediyeKod || null, slot: sl, degisim });
+      // sepetteki özel fiyatlı ürün (ör. kampanyalı kahve makinesi) bu yuvaya girmez: öneride nedeni yazılır
+      const ozelEngel = [...new Set(birimler.filter((b) => b.u.ozel && (sl.kategoriler || []).includes(b.u.kategori)).map((b) => b.kod))];
+      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.hediyeKod || null, slot: sl, degisim, ozelEngel });
     }
   }
   oneriler.sort((a, b) => b.tutar - a.tutar);
@@ -718,6 +775,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   const cekKmp = (kampanyalar || []).filter((k) => k.tur === 'cek' && kampanyaDurumu(k, iso) === 'aktif');
   const cekler = [];
   kalemler.forEach((x) => {
+    if (ozelSatirMi(x)) return;
     const k = cekKmp.find((c) => (c.cekler || {})[x.kod]);
     if (k) cekler.push({ id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', kod: x.kod, adet: x.adet, birim: k.cekler[x.kod], tutar: k.cekler[x.kod] * x.adet });
   });
@@ -874,7 +932,8 @@ export function teklifPaketi(t, d) {
   return {
     v: 1, id: t.id, a: t.linkAnahtar || '', d: t.olusturma, g: t.gecerlilik, s: t.sube, h: k ? k.ad : '', hu: (k && k.unvan) || '', ht: (k && k.tel) || '',
     m: t.musteri.ad, e: t.ekIskonto || 0, n: t.notMusteri || '', r: d.ayarlar.yuvarlama, fm: t.fiyatModu || 'perakende',
-    l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0, x.fiyat]),
+    // 7. alan: özel fiyat listesi (kampanya, ex); stok ve teşhir notu müşteriye gitmez
+    l: t.kalemler.map((x) => [x.kod, x.ad, x.adet, x.perakende, x.iskonto || 0, x.fiyat, x.liste || null]),
     // kampanyalar: [ad, düşülen tutar, ürün kodları]; hediyeler: [ad, hediye ürün kodu]. Duyurulan indirim müşteriye gitmez.
     k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, x.hakedis, x.kodlar]),
     hd: (t.kampanyalar || []).filter((x) => x.tur === 'hediye' && x.hediyeKod).map((x) => [x.ad, x.hediyeKod]),

@@ -947,3 +947,33 @@ form.giris-kart .btn { margin-top: 6px; }
 .btn-tehlike-cizgi:hover { background: var(--red-50); }
 .surum-serit { margin-bottom: 14px; }
 .serit.teal { background: var(--teal-50); color: var(--teal-700); border: 1px solid var(--teal-100); }
+
+/* ---------- özel fiyat listeleri: kampanyalı ürün (kahve, süpürge) ve EX stok ---------- */
+.rozet-ozel { background: #F4F0FF; color: #5B3FC4; box-shadow: inset 0 0 0 1px #DED5FB; white-space: nowrap; }
+.rozet-ex { background: var(--blue-50); color: var(--blue); box-shadow: inset 0 0 0 1px #C9D8F5; letter-spacing: .04em; }
+.rozet-stok { background: var(--teal-50); color: var(--teal-700); white-space: nowrap; }
+.rozet-stok.yok { background: var(--red-50); color: var(--red); }
+.rozet-not { display: inline-block; background: #F2F4F7; color: var(--muted); font-weight: 600; line-height: 22px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.ss-ozel { font-size: 10.5px; font-weight: 700; color: #5B3FC4; background: #F4F0FF; padding: 1px 6px; border-radius: 5px; margin-left: 6px; vertical-align: 1px; }
+.ss-ozel.ex { color: var(--blue); background: var(--blue-50); }
+.ss-not { font-style: normal; color: var(--amber); font-weight: 600; }
+.chip.chip-ozel { border-color: #DED5FB; background: #F4F0FF; color: #5B3FC4; }
+.chip.chip-ozel.aktif { background: #5B3FC4; border-color: #5B3FC4; color: #fff; }
+.chip.chip-ex { border-color: #C9D8F5; background: var(--blue-50); color: var(--blue); }
+.chip.chip-ex.aktif { background: var(--blue); border-color: var(--blue); color: #fff; }
+.chip.chip-ozel em, .chip.chip-ex em { margin-left: 5px; font-weight: 700; }
+small.ozel-fiyat { color: #5B3FC4; font-weight: 600; }
+.tablo small.ozel-fiyat { display: block; font-size: 11px; }
+.kalem-fiyatlar .toptan.ozel, .kalem-fiyatlar .toptan.ozel b { color: #5B3FC4; }
+.urun-hucre .kod .kod-rozet, .ozel-detay { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: 1px; flex-wrap: wrap; }
+.urun-hucre .kod .kod-rozet .rozet, .ozel-detay .rozet { height: 18px; padding: 0 6px; font-size: 10.5px; line-height: 18px; }
+.urun-hucre .kod .kod-rozet .rozet-not { max-width: 150px; }
+.kat-kutu.ozel .ikon { color: #5B3FC4; }
+.kat-kutu.ozel.aktif { border-color: #5B3FC4; background: #F4F0FF; box-shadow: inset 0 0 0 1px #5B3FC4; }
+.kat-kutu.ozel.aktif b, .kat-kutu.ozel.aktif small { color: #5B3FC4; }
+.kat-kutu.ex .ikon { color: var(--blue); }
+.kat-kutu.ex.aktif { border-color: var(--blue); background: var(--blue-50); box-shadow: inset 0 0 0 1px var(--blue); }
+.kat-kutu.ex.aktif b, .kat-kutu.ex.aktif small { color: var(--blue); }
+.serit.ozel { background: #F8F5FF; color: #3E2A8C; border: 1px solid #E4DCFC; }
+.kmp-satir small.oneri-ozel { color: #5B3FC4; font-weight: 600; }
+.mt-ozel { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 7px; background: var(--blue-50); color: var(--blue); font-size: 11.5px; font-weight: 700; }

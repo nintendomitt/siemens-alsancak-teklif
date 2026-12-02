@@ -2,9 +2,9 @@
 import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import {
   SUBELER, tl, sayi, yuzde, tarih, teklifHesap, useDb, gorunurTeklifler, yoneticiMi,
-  kullaniciBul, gercekDurum, DURUMLAR, urunBul,
-} from './temel.js?v=19';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=19';
+  kullaniciBul, gercekDurum, DURUMLAR, urunBul, urunGorunum,
+} from './temel.js?v=20';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, toast } from './ui.js?v=20';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -223,7 +223,7 @@ export function Raporlar({ k }) {
         </section>
       <section class="kart">
         <div class="kart-bas"><div><h3>En çok satılan ürünler</h3><small>Satış tutarına göre ilk ${Math.max(urunler.length, 1)}</small></div></div>
-        ${urunler.length ? html`<div class="kart-govde rp-liste">${urunler.map((x, i) => { const u = urunBul(x.kod); return html`<div class="rp-satir">
+        ${urunler.length ? html`<div class="kart-govde rp-liste">${urunler.map((x, i) => { const u = urunGorunum(x.kod); return html`<div class="rp-satir">
           <span class="rp-no">${i + 1}</span><${UrunGorsel} u=${u || x} boyut=${40} />
           <div class="rp-metin"><b class="kod">${x.kod}</b><small>${u ? u.ad : x.ad}</small></div>
           <span class="rp-deger"><b>${tl(x.tutar)}</b><small>${x.adet} adet</small></span></div>`; })}</div>`
