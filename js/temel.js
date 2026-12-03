@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=20';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=20';
+import { DEMO_KATALOG } from './katalog.js?v=21';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=21';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -200,6 +200,14 @@ const SURUM = 8;
 // maliyetIskonto: net toptan teklifinde yeni ürüne uygulanan iskonto (Şeref: %0). varsayilanIskonto: perakende yönteminde.
 const VARSAYILAN_AYAR = { varsayilanIskonto: 5, yuvarlama: 10, gecerlilikGun: 7, cakismaGun: 30, kdvNotu: 'Fiyatlara KDV dahildir.', merkezTel: MERKEZ_TEL, waTel: '', toptanOran: TOPTAN_ORAN,
   fiyatModu: 'maliyet', maliyetIskonto: 0 };
+// Teklif geçerlilik seçenekleri (gün; Şeref, 3 Ara 2026: 1-3-7-10-15, 30 gün yok). Ayardaki varsayılan listede yoksa
+// (ör. eskiden girilmiş 30) en yakın seçeneğe çekilir; eşitlikte uzun olan.
+export const GECERLILIK_GUNLERI = [1, 3, 7, 10, 15];
+export const gecerlilikGunu = (g) => {
+  const n = Number(g);
+  if (!(n > 0)) return VARSAYILAN_AYAR.gecerlilikGun;
+  return GECERLILIK_GUNLERI.reduce((en, x) => (Math.abs(x - n) < Math.abs(en - n) || (Math.abs(x - n) === Math.abs(en - n) && x > en) ? x : en));
+};
 let sb = null;
 let db = null;
 let anlik = null;          // sunucudaki son bilinen hal; fark bu hale göre bulunur

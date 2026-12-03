@@ -7,11 +7,12 @@ import {
   fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum,
-} from './temel.js?v=20';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=20';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=20';
-import { ListeYukle, sablonIndir } from './yukle.js?v=20';
-import { Raporlar } from './rapor.js?v=20';
+  GECERLILIK_GUNLERI, gecerlilikGunu,
+} from './temel.js?v=21';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=21';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=21';
+import { ListeYukle, sablonIndir } from './yukle.js?v=21';
+import { Raporlar } from './rapor.js?v=21';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -581,7 +582,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   });
   const [ek, setEk] = useState(() => (kaynak && kaynak.ekIskonto) || 0);
   const [ekAcik, setEkAcik] = useState(() => !!(kaynak && kaynak.ekIskonto));
-  const [gun, setGun] = useState(db.ayarlar.gecerlilikGun);
+  const [gun, setGun] = useState(() => gecerlilikGunu(db.ayarlar.gecerlilikGun));
   const [not, setNot] = useState(() => (kaynak && kaynak.notMusteri) || '');
   const [hata, setHata] = useState({});
   const [modal, setModal] = useState(null);
@@ -784,7 +785,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
         ${toptanGor && db.katalog.toptanOrnek ? html`<small class="soluk" style="font-size:11.5px">Gerçek toptan henüz yüklenmedi; kâr tahminidir.</small>` : null}
         <div class="ayrac"></div>
         <div class="oz-gec"><label for="gec">Geçerlilik</label>
-          <select id="gec" value=${gun} onChange=${(e) => setGun(Number(e.target.value))}>${[3, 7, 15, 30].map((g) => html`<option value=${g}>${g} gün</option>`)}</select>
+          <select id="gec" value=${gun} onChange=${(e) => setGun(Number(e.target.value))}>${GECERLILIK_GUNLERI.map((g) => html`<option value=${g}>${g} gün</option>`)}</select>
           <small>${tarih(bitis)} tarihine kadar geçerli</small></div>
         <label class="alan"><span>Müşteriye not <em>(isteğe bağlı)</em></span>
           <textarea rows="2" placeholder="Ör. Eski cihazınızı teslimatta alıyoruz." value=${not} onInput=${(e) => setNot(e.target.value)}></textarea></label>
@@ -1378,7 +1379,7 @@ function Yonetim({ k }) {
         <label class="alan"><span>Varsayılan iskonto, net toptandan (%)</span><input value=${String(A.maliyetIskonto || 0).replace('.', ',')} inputmode="decimal" onChange=${(e) => ay((x) => { x.maliyetIskonto = sayiAl(e.target.value, 0, 50); })} /><small>Yeni eklenen ürüne uygulanır; 0 = net toptan fiyatı. Satış yapan satırda değiştirir.</small></label>
         <label class="alan"><span>Varsayılan iskonto, perakendeden (%)</span><input value=${A.varsayilanIskonto} inputmode="decimal" onChange=${(e) => ay((x) => { x.varsayilanIskonto = sayiAl(e.target.value, 0, 50); })} /><small>Yalnız "Perakende − iskonto" yönteminde.</small></label>
         <label class="alan"><span>Fiyat yuvarlama</span><select value=${A.yuvarlama} onChange=${(e) => ay((x) => { x.yuvarlama = Number(e.target.value); })}><option value="1">1 TL</option><option value="10">10 TL (aşağı)</option><option value="100">100 TL (aşağı)</option></select><small>21.990 × %5 → 20.890 (Excel'inizdeki gibi)</small></label>
-        <label class="alan"><span>Teklif geçerliliği (gün)</span><input value=${A.gecerlilikGun} inputmode="numeric" onChange=${(e) => ay((x) => { x.gecerlilikGun = sayiAl(e.target.value, 1, 90); })} /></label>
+        <label class="alan"><span>Varsayılan teklif geçerliliği</span><select value=${gecerlilikGunu(A.gecerlilikGun)} onChange=${(e) => ay((x) => { x.gecerlilikGun = Number(e.target.value); })}>${GECERLILIK_GUNLERI.map((g) => html`<option value=${g}>${g} gün</option>`)}</select><small>Yeni teklifte seçili gelir; satış yapan 1, 3, 7, 10 ya da 15 gün seçer.</small></label>
         <label class="alan"><span>Toptanı olmayan üründe toptan (%)</span><input value=${Math.round((A.toptanOran || 0.85) * 100)} inputmode="numeric" onChange=${(e) => ay((x) => { x.toptanOran = sayiAl(e.target.value, 50, 100) / 100; })} /><small>Dinamik listede satışa kapalı ya da phase-out yazan ürünlerde toptan = perakende × bu oran; teklifte uyarı çıkar.</small></label>
         <label class="alan"><span>Çakışma kontrolü (gün)</span><input value=${A.cakismaGun} inputmode="numeric" onChange=${(e) => ay((x) => { x.cakismaGun = sayiAl(e.target.value, 1, 365); })} /><small>Bu süredeki teklifler aynı müşteri için uyarı verir.</small></label>
         <label class="alan"><span>Fiyat notu</span><input value=${A.kdvNotu} onChange=${(e) => ay((x) => { x.kdvNotu = e.target.value; })} /></label>
