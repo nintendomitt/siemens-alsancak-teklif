@@ -8,11 +8,11 @@ import {
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, satisTarihi, yuvarla,
-} from './temel.js?v=22';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=22';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=22';
-import { ListeYukle, sablonIndir } from './yukle.js?v=22';
-import { Raporlar } from './rapor.js?v=22';
+} from './temel.js?v=23';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=23';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=23';
+import { ListeYukle, sablonIndir } from './yukle.js?v=23';
+import { Raporlar } from './rapor.js?v=23';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));

@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=22';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=22';
+import { DEMO_KATALOG } from './katalog.js?v=23';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=23';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -726,6 +726,9 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
   });
   const deger = (k) => (k.tur === 'hediye' ? ((urunBul(k.hediyeKod) || {}).perakende || 1) / 1000 : (k.hakedis || 0));
+  // değerli kampanya önce denenir: arama sınırına takılan büyük sepette de ilk iniş en iyi çözümü bulur
+  // (LDA'ya kurutma girince 2'li LDA kurutmaları önce kapıp 8.000 / 11.900'lük kampanyayı kaçırıyordu)
+  aktif.sort((a, b) => deger(b) - deger(a));
   const eslesmeler = (k, bos) => {
     const sonuc = [];
     const secili = [];
@@ -802,10 +805,13 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
 const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: kategoriler || [], kodlar: kodlar || [], seriler: seriler || [], haric: haric || [] });
 // Aralık 2026: "ALSANCAK SİEMENS ARALIK DİNAMİK LİSTESİ 2026" dosyasının ARALIK BUNDLE sayfası.
 // Teklifte hak ediş düşülür, duyurulan indirim bilgi olarak durur. Kasım'ın hediye çeki kampanyaları Aralık dosyasında yok.
-// 2'li LDA ve kurutma + LDA kampanyaları: serbest ve ankastre buzdolabı, bulaşık makinesi, derin dondurucu ve çamaşır makinesi
-// (Şeref, 3 Ara 2026: "bulaşık makinası ve buzdolaplarında ankastre ürünler de kampanyanın içerisinde"). Ankastre Soğutucu
-// kategorisindeki şarap soğutucu (KU21WAHG0) buzdolabı sayılmaz; kurutmalı çamaşır makinesi listede LDA'ya alınmadı (Şeref'e soruldu).
-const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu', 'Ankastre Bulaşık Makinesi', 'Ankastre Soğutucu'];
+// 2'li LDA ve kurutma + LDA kampanyaları. LDA = bütün buzdolapları, çamaşır makineleri (kurutmalı dahil), bulaşık makineleri,
+// derin dondurucular ve kurutma makineleri; ankastre olması fark etmez (Şeref, 3 Ara 2026, Mito üzerinden). Ankastre Soğutucu
+// kategorisindeki şarap soğutucu (KU21WAHG0) buzdolabı sayılmaz. Kurutma + LDA kampanyasında ikinci ürün kurutma makinesi
+// olamaz: iki kurutma makinesi 2'li LDA kampanyasına girer.
+const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Kurutmalı Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu', 'Kurutma Makinesi',
+  'Ankastre Bulaşık Makinesi', 'Ankastre Soğutucu'];
+const LDA_KURUTMASIZ = LDA.filter((k) => k !== 'Kurutma Makinesi');
 const LDA_HARIC = ['KU21WAHG0'];
 const GIRIS_OCAK = ['EB6C5PK80O', 'EB6C5PB82O'];
 const GIRIS_DAVLUMBAZ = ['LC64PCC20T', 'LC64PCC50T', 'LC64PCC60T'];
@@ -822,12 +828,12 @@ export function varsayilanKampanyalar() {
     {
       ...aralik, id: 'kmp-2612-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000,
       slotlar: [yuva('Beyaz eşya', LDA, [], [], LDA_HARIC), yuva('İkinci beyaz eşya', LDA, [], [], LDA_HARIC)],
-      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. Geçerli ürünler: buzdolabı, çamaşır, bulaşık, derin dondurucu; ankastre buzdolabı, bulaşık ve derin dondurucu dahil (şarap soğutucu hariç).",
+      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. LDA: bütün buzdolapları, çamaşır makineleri (kurutmalı dahil), bulaşık makineleri, derin dondurucular ve kurutma makineleri; ankastre olması fark etmez (şarap soğutucu hariç).",
     },
     {
       ...aralik, id: 'kmp-2612-kurutma-lda', ad: 'Seçili beyaz eşya + kurutma makinesi: 10.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 10000, hakedis: 8000,
-      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA, [], [], LDA_HARIC)],
-      not: 'Kurutma makinesiyle birlikte buzdolabı, çamaşır, bulaşık ya da derin dondurucu (ankastreler dahil, şarap soğutucu hariç) alımında 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir.',
+      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA_KURUTMASIZ, [], [], LDA_HARIC)],
+      not: "Kurutma makinesiyle birlikte buzdolabı, çamaşır makinesi (kurutmalı dahil), bulaşık makinesi ya da derin dondurucu alımında (ankastre olması fark etmez, şarap soğutucu hariç) 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir. İki kurutma makinesi 2'li LDA kampanyasına girer.",
     },
     {
       ...aralik, id: 'kmp-2612-kurutma-11kg', ad: 'Kurutma + 11 kg çamaşır makinesi: 15.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 15000, hakedis: 11900,
