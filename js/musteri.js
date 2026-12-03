@@ -1,34 +1,34 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=21';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=21';
-import { TAKSIT } from './taksit.js?v=21';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=22';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=22';
+import { TAKSIT } from './taksit.js?v=22';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 // ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)
 const indirimYuzde = (s) => (s.fiyat > 0 ? (s.birim < s.perakende ? Math.round((1 - s.birim / s.perakende) * 100) : 0) : s.iskonto || 0);
 const farkYaz = (f) => '%' + (f * 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// kart programına göre taksit tablosu (dinamik listenin banka oranları, js/taksit.js). Mağazaya bankanın komisyonundan sonra
-// peşin tutar kalır: toplam = peşin ÷ (1 − oran). Tek çekim peşin fiyatına, vade farksız (kalın çerçeve).
+// ödeme tablosu (Şeref, 3 Ara 2026): nakit / havale peşin fiyat (kalın çerçeve); kartla tek çekim peşin × (1 + TAKSIT.tekCekim,
+// %4,25); n taksit peşin × (1 + bankanın oranı), vade farkı bankanın oranının kendisi (ör. Garanti Bonus 7 taksit %8,99).
+// Oranlar dinamik listenin banka oranları sayfasından (js/taksit.js, banka_oranlari.py).
 export function TaksitTablosu({ tutar }) {
   const [sec, setSec] = useState(0);
   const programlar = (TAKSIT && TAKSIT.programlar) || [];
   if (!(tutar > 0) || !programlar.length) return null;
   const pr = programlar[Math.min(sec, programlar.length - 1)];
-  const satirlar = [{ n: 1, toplam: Math.round(tutar), fark: 0 }].concat(Object.entries(pr.oranlar).map(([n, r]) => {
-    const toplam = Math.round(tutar / (1 - r));
-    return { n: Number(n), toplam, fark: toplam / tutar - 1 };
-  }));
+  const tek = Number(TAKSIT.tekCekim) || 0;
+  const satir = (n, r) => ({ n, toplam: Math.round(tutar * (1 + r)), fark: r });
+  const satirlar = [satir(0, 0), satir(1, tek)].concat(Object.entries(pr.oranlar).map(([n, r]) => satir(Number(n), r)));
   return html`<section class="taksit">
-    <h2 class="mt-baslik">Taksit seçenekleri <small>Kartınızın programını seçin</small></h2>
+    <h2 class="mt-baslik">Ödeme seçenekleri <small>Kartla ödemede kartınızın programını seçin</small></h2>
     <div class="taksit-kartlar" role="tablist" aria-label="Kart programı">${programlar.map((x, i) => html`<button key=${x.ad} role="tab" aria-selected=${i === sec} class=${'taksit-kart' + (i === sec ? ' secili' : '')} onClick=${() => setSec(i)}>${x.ad}</button>`)}</div>
     <div class="taksit-kap"><table class="taksit-tablo">
-      <thead><tr><th>Taksit</th><th class="sag">Vade farkı</th><th class="sag">Aylık</th><th class="sag">Toplam</th></tr></thead>
-      <tbody>${satirlar.map((s) => html`<tr key=${s.n} class=${s.fark === 0 ? 'farksiz' : ''}>
-        <td>${s.n === 1 ? 'Tek çekim' : s.n + ' taksit'}</td>
-        <td class="sag">${s.fark === 0 ? 'Vade farksız' : farkYaz(s.fark)}</td>
-        <td class="sag">${s.n === 1 ? '—' : tl(s.toplam / s.n)}</td>
+      <thead><tr><th>Ödeme</th><th class="sag">Vade farkı</th><th class="sag">Aylık</th><th class="sag">Toplam</th></tr></thead>
+      <tbody>${satirlar.map((s) => html`<tr key=${s.n} class=${s.n === 0 ? 'farksiz' : ''}>
+        <td>${s.n === 0 ? 'Nakit / havale' : s.n === 1 ? 'Kartla tek çekim' : s.n + ' taksit'}</td>
+        <td class="sag">${s.n === 0 ? 'Yok' : farkYaz(s.fark)}</td>
+        <td class="sag">${s.n <= 1 ? '—' : tl(s.toplam / s.n)}</td>
         <td class="sag"><b>${tl(s.toplam)}</b></td>
       </tr>`)}</tbody>
     </table></div>
@@ -119,9 +119,13 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
   const cekAd = cekler.length ? cekler[0].ad : '';
   // teklifi hazırlayan: ortak mağaza hesabında yalnız şube yazar
   const kisi = p.h && p.hu !== 'Mağaza' ? p.h : '';
-  const h = hesapla(kalemler, maliyetli ? 0 : p.e, adim, kampanyalar.reduce((a, x) => a + x.tutar, 0), maliyetli);
+  // ek iskonto (elle yazılan toplam da ek iskonto olarak gelir) iki fiyat yönteminde de en son düşülür; teklif ekranıyla aynı hesap
+  const h = hesapla(kalemler, p.e || 0, adim, kampanyalar.reduce((a, x) => a + x.tutar, 0), maliyetli);
   const kalan = kalanGun(p.g);
-  const gecti = kalan < 0;
+  // fiyatlar ayın son günü gece yarısına kadar geçerli: önceki ayın teklifi yeni ayda süresi dolmuş sayılır (Şeref, 3 Ara 2026)
+  const gecti = kalan < 0 || fiyatAyi(p.d) < fiyatAyi(new Date().toISOString());
+  // ek indirimin yüzdesi yalnız yuvarlak ise yazılır (elle yazılan toplamda yüzde küsuratlıdır, yalnız tutar görünür)
+  const ekYuzde = p.e && Math.abs(p.e * 10 - Math.round(p.e * 10)) < 1e-6 ? ` (${yuzdeSayi(p.e)})` : '';
   const tel = (d && d.ayarlar.merkezTel) || '0850 307 02 57';
   const telLink = 'tel:' + tel.replace(/\s/g, '');
   const onayla = () => {
@@ -164,7 +168,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
         ${kampanyalar.map((x) => (x.tutar > 0
           ? html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad}</span><b>−${tl(x.tutar)}</b></div>`
           : html`<div class="oz-satir"><span>Kampanya: ${x.ad}</span><b class="yesil">Fiyata dahil</b></div>`))}
-        ${p.e ? html`<div class="oz-satir eksi"><span>Size özel ek indirim (${yuzdeSayi(p.e)})</span><b>−${tl(h.ekTutar)}</b></div>` : null}
+        ${p.e ? html`<div class="oz-satir eksi"><span>Size özel ek indirim${ekYuzde}</span><b>−${tl(h.ekTutar)}</b></div>` : null}
         ${hediyeler.map((x) => html`<div class="oz-satir"><span>Hediye: ${x.u ? x.u.ad : x.kod}</span><b class="yesil">Hediye</b></div>`)}
         ${cekToplam ? html`<div class="oz-satir oz-cek-satir"><span>${cekAd} (ayrıca verilir)</span><b>+${tl(cekToplam)}</b></div>` : null}
         <div class="oz-genel"><span>Ödenecek tutar</span><b>${tl(h.genel)}</b><small>${(d && d.ayarlar.kdvNotu) || 'Fiyatlara KDV dahildir.'}</small></div>

@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=21';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=21';
+import { DEMO_KATALOG } from './katalog.js?v=22';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=22';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -208,6 +208,16 @@ export const gecerlilikGunu = (g) => {
   if (!(n > 0)) return VARSAYILAN_AYAR.gecerlilikGun;
   return GECERLILIK_GUNLERI.reduce((en, x) => (Math.abs(x - n) < Math.abs(en - n) || (Math.abs(x - n) === Math.abs(en - n) && x > en) ? x : en));
 };
+// Fiyat listesi her ay yenilenir; bir ayın fiyatları o ayın son günü 23.59'a kadar geçerlidir (Şeref, 3 Ara 2026).
+// fiyatAyi: tarihin ayı (yıl × 12 + ay, yerel saat); aySonu: tarihin ayının son günü 23.59.59 (yerel saat, ISO).
+export const fiyatAyi = (iso) => { const d = new Date(iso); return d.getFullYear() * 12 + d.getMonth(); };
+export const aySonu = (iso) => { const d = new Date(iso); return new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59).toISOString(); };
+// teklifin bitişi: oluşturma + seçilen gün, en geç oluşturulduğu ayın son günü 23.59
+export function teklifBitisi(olusturma, gun) {
+  const t = new Date(olusturma); t.setDate(t.getDate() + Number(gun));
+  const son = aySonu(olusturma);
+  return t.toISOString() < son ? t.toISOString() : son;
+}
 let sb = null;
 let db = null;
 let anlik = null;          // sunucudaki son bilinen hal; fark bu hale göre bulunur
@@ -792,7 +802,11 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
 const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: kategoriler || [], kodlar: kodlar || [], seriler: seriler || [], haric: haric || [] });
 // Aralık 2026: "ALSANCAK SİEMENS ARALIK DİNAMİK LİSTESİ 2026" dosyasının ARALIK BUNDLE sayfası.
 // Teklifte hak ediş düşülür, duyurulan indirim bilgi olarak durur. Kasım'ın hediye çeki kampanyaları Aralık dosyasında yok.
-const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu'];
+// 2'li LDA ve kurutma + LDA kampanyaları: serbest ve ankastre buzdolabı, bulaşık makinesi, derin dondurucu ve çamaşır makinesi
+// (Şeref, 3 Ara 2026: "bulaşık makinası ve buzdolaplarında ankastre ürünler de kampanyanın içerisinde"). Ankastre Soğutucu
+// kategorisindeki şarap soğutucu (KU21WAHG0) buzdolabı sayılmaz; kurutmalı çamaşır makinesi listede LDA'ya alınmadı (Şeref'e soruldu).
+const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu', 'Ankastre Bulaşık Makinesi', 'Ankastre Soğutucu'];
+const LDA_HARIC = ['KU21WAHG0'];
 const GIRIS_OCAK = ['EB6C5PK80O', 'EB6C5PB82O'];
 const GIRIS_DAVLUMBAZ = ['LC64PCC20T', 'LC64PCC50T', 'LC64PCC60T'];
 const SECILI_FIRIN = ['HB012FBH1T', 'HB012FBB1T', 'HB012FBW1T', 'HB514FBR1T']; // HB514FBR1T: phase out iQ300
@@ -807,13 +821,13 @@ export function varsayilanKampanyalar() {
   return [
     {
       ...aralik, id: 'kmp-2612-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000,
-      slotlar: [yuva('Beyaz eşya', LDA), yuva('İkinci beyaz eşya', LDA)],
-      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. Geçerli ürünler: buzdolabı, çamaşır, bulaşık, derin dondurucu.",
+      slotlar: [yuva('Beyaz eşya', LDA, [], [], LDA_HARIC), yuva('İkinci beyaz eşya', LDA, [], [], LDA_HARIC)],
+      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. Geçerli ürünler: buzdolabı, çamaşır, bulaşık, derin dondurucu; ankastre buzdolabı, bulaşık ve derin dondurucu dahil (şarap soğutucu hariç).",
     },
     {
       ...aralik, id: 'kmp-2612-kurutma-lda', ad: 'Seçili beyaz eşya + kurutma makinesi: 10.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 10000, hakedis: 8000,
-      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA)],
-      not: 'Kurutma makinesiyle birlikte buzdolabı, çamaşır, bulaşık ya da derin dondurucu alımında 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir.',
+      slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA, [], [], LDA_HARIC)],
+      not: 'Kurutma makinesiyle birlikte buzdolabı, çamaşır, bulaşık ya da derin dondurucu (ankastreler dahil, şarap soğutucu hariç) alımında 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir.',
     },
     {
       ...aralik, id: 'kmp-2612-kurutma-11kg', ad: 'Kurutma + 11 kg çamaşır makinesi: 15.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 15000, hakedis: 11900,
@@ -860,11 +874,31 @@ export const DURUMLAR = {
   onaylandi: { ad: 'Onaylandı', renk: 'yesil' },
   reddedildi: { ad: 'Reddedildi', renk: 'kirmizi' },
   'suresi-doldu': { ad: 'Süresi doldu', renk: 'gri' },
+  'otomatik-red': { ad: 'Otomatik red', renk: 'kirmizi' },
+  tamamlanmadi: { ad: 'Tamamlanmadı', renk: 'turuncu' },
 };
+// Fiyat listesi her ay yenilenir (Şeref, 3 Ara 2026). Geçen aydan kalıp satışa dönmeyen teklif (taslak, onay bekleyen, müşterideki)
+// "Otomatik red" olur: düzenlenemez, müşteri linki kapanır, yalnız kopyalanır (kopya güncel fiyatla gelir). Satış kapanırken ödeme
+// şekli (nakit / kart) girilir; onaylanıp ödemesi girilmeden ayı kapanan sipariş "Tamamlanmadı" olur ve satışlardan çıkar (raporda
+// "Tamamlanmayan siparişler"); ödeme sonradan girilirse satışa döner. Durumlar hesapla bulunur, veritabanındaki durum değişmez.
+export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
+const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz
+// satış tarihi: teklifin "satış oldu" ya da müşteri onayı anı
+export function satisTarihi(t) {
+  const g = [...(t.gecmis || [])].reverse().find((x) => /Satış kapandı|Müşteri teklifi onayladı/.test(x.olay));
+  return g ? g.t : t.olusturma;
+}
+// onaylanmış ama ödeme şekli girilmemiş sipariş
+export const odemeBekliyor = (t) => t.durum === 'onaylandi' && !t.odeme && satisTarihi(t) >= ODEME_BASLANGIC;
 export function gercekDurum(t) {
+  const buAy = fiyatAyi(new Date().toISOString());
+  if (['taslak', 'onay-bekliyor', 'gonderildi', 'goruldu'].includes(t.durum) && fiyatAyi(t.olusturma) < buAy) return 'otomatik-red';
+  if (odemeBekliyor(t) && fiyatAyi(satisTarihi(t)) < buAy) return 'tamamlanmadi';
   if ((t.durum === 'gonderildi' || t.durum === 'goruldu') && kalanGun(t.gecerlilik) < 0) return 'suresi-doldu';
   return t.durum;
 }
+// satış: onaylanmış ve tamamlanmamış sayılmayan sipariş (bu ay ödemesi girilmemiş olan da satıştır)
+export const satisMi = (t) => gercekDurum(t) === 'onaylandi';
 export const acikMi = (t) => ['gonderildi', 'goruldu', 'onay-bekliyor'].includes(gercekDurum(t));
 
 // ---------- çakışma ----------
