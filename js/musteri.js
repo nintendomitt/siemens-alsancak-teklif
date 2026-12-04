@@ -1,8 +1,8 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=26';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=26';
-import { TAKSIT } from './taksit.js?v=26';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=27';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=27';
+import { TAKSIT } from './taksit.js?v=27';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 // ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)
@@ -101,7 +101,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
   const adim = p.r || 10;
   // maliyet + kâr teklifinde satır fiyatı hazır gelir (iskonto yok); kampanya hak edişi iki yöntemde de toplamdan düşülür
   const maliyetli = p.fm === 'maliyet';
-  // satırın 7. alanı özel fiyat listesi (kampanya, ex). EX satırı ayrı koddur ("<kod>-EX"): müşteri asıl kodu, görseli ve özellikleri
+  // satırın 7. alanı özel fiyat listesi (kampanya, ex, dinamik). EX satırı ayrı koddur ("<kod>-EX"): müşteri asıl kodu, görseli ve özellikleri
   // görür; stok ve teşhir notu müşteriye gelmez
   const kalemler = p.l.map(([kod, ad, adet, perakende, iskonto, fiyat, liste]) => {
     const gkod = /-EX$/.test(String(kod)) ? String(kod).slice(0, -3) : kod;
@@ -157,7 +157,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
         <div class="mt-urunler">${satirlar.map((s) => html`<article class="mt-urun" key=${s.kod}>
           <button class="mt-urun-gorsel" onClick=${() => setDetay(s)} aria-label=${s.gkod + ' ayrıntı'}><${UrunGorsel} u=${s.u || s} boyut=${96} /></button>
           <div class="mt-urun-bilgi">
-            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.gkod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${s.liste === 'kampanya' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı fiyat</span>` : null}${s.liste === 'ex' ? html`<span class="mt-ozel"><${Ikon} ad="kutu" boyut=${12} />${fark ? 'Stok ürünü' : 'Stoktan özel fiyat'}</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
+            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.gkod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${s.liste === 'kampanya' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı fiyat</span>` : null}${s.liste === 'dinamik' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Özel fiyat</span>` : null}${s.liste === 'ex' ? html`<span class="mt-ozel"><${Ikon} ad="kutu" boyut=${12} />${fark ? 'Stok ürünü' : 'Stoktan özel fiyat'}</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
             <h3>${s.u ? s.u.ad : s.ad}</h3>
             ${s.u && s.u.kategori === 'Set' ? html`<p class="mt-set">${(s.u.parcalar || []).length} parçalı set${s.u.setAvantaj ? ` · set avantajı ${tl(s.u.setAvantaj)}` : ''}</p>` : null}
             ${maliyetli && s.birim < s.perakende ? html`<small class="mt-liste">Liste fiyatı <s>${tl(s.perakende)}</s></small>` : fark ? html`<small class="mt-liste">Liste fiyatı</small>` : null}

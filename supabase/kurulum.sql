@@ -17,8 +17,9 @@
 --    maliyet teklif_toptan.maliyetler'de durur.
 --  * Kısa müşteri linki (#/k/<teklif>.<anahtar>): müşteri sayfası teklifi musteri_paket ile okur; toptan, maliyet ve kâr dönmez.
 --  * Net toptan (fiyat_taban) bütün onaylı kullanıcılara açıktır: teklif fiyatı ondan iskontoyla kurulur. Teklifi yalnız yönetici siler.
---  * Özel fiyat listeleri (ozel_fiyat: kampanyalı ürünler, EX stok listesi) bütün onaylı kullanıcılara açıktır: bu ürünlerde teklif
---    fiyatı listedeki fiyattan iskontoyla kurulur. Her ay toptanla birlikte yüklenir; kullanıcı yazamaz.
+--  * Özel fiyat listeleri (ozel_fiyat: kampanyalı ürünler, EX stok listesi, dinamik listedeki tekli özel fiyatlar) bütün onaylı
+--    kullanıcılara açıktır: bu ürünlerde teklif fiyatı listedeki fiyattan iskontoyla kurulur. Her ay toptanla birlikte yüklenir;
+--    kullanıcı yazamaz.
 
 -- 1. kullanıcı profili ve davet ------------------------------------------------------------------
 create extension if not exists pgcrypto with schema extensions;  -- şifre verme için (Supabase'de zaten kurulu)
@@ -353,14 +354,15 @@ create index if not exists teklif_toptan_guncelleme on public.teklif_toptan (gun
 drop trigger if exists toptan_guncelleme on public.teklif_toptan;
 create trigger toptan_guncelleme before update on public.teklif_toptan for each row execute function public.guncelleme_zamani();
 
--- özel fiyat listeleri: dinamik listenin "KAHVE SÜPÜRGE KAMP" (kampanyalı ürünler) ve "EX Liste" (stoktaki özel fiyatlı ürünler)
+-- özel fiyat listeleri: dinamik listenin "KAHVE SÜPÜRGE KAMP" (kampanyalı ürünler), "EX Liste" (stoktaki özel fiyatlı ürünler) ve
+-- "FİYAT TEKLİF ET" (alt bloktaki tekli mağaza ve reklam fiyatları, liste 'dinamik'; bunlar ikili kampanyalara da girer)
 -- sayfaları (Şeref, Aralık 2026). Teklifte bu ürünlerin fiyatı net toptan yerine listedeki fiyattan iskontoyla kurulur. Her ay
 -- toptanla birlikte baştan yüklenir (Saturday, SQL Editor); kullanıcı yazamaz, bütün onaylı kullanıcılar okur.
 -- kod: teklif satırındaki kod. Kampanyalı üründe ürünün kodu (VSM120B); EX'te ürün kodu + "-EX" (HB557JEB6T-EX), aynı ürünün
 -- yenisiyle karışmasın diye. aciklama: teşhir ve depo notu, yalnız çalışanlar görür (müşteri linkine gitmez).
 create table if not exists public.ozel_fiyat (
   kod text primary key,
-  liste text not null check (liste in ('kampanya', 'ex')),
+  liste text not null check (liste in ('kampanya', 'ex', 'dinamik')),
   urun_kod text not null,
   ad text not null default '',
   kategori text not null default '',
@@ -376,6 +378,17 @@ create table if not exists public.ozel_fiyat (
 alter table public.fiyat_toptan enable row level security;
 alter table public.teklif_toptan enable row level security;
 alter table public.ozel_fiyat enable row level security;
+-- eski kurulumda liste kuralı iki listelikti (kampanya, ex): üçüncü liste (dinamik, 4 Ara 2026) için yenilenir
+do $$
+declare c text;
+begin
+  for c in select conname from pg_constraint
+            where conrelid = 'public.ozel_fiyat'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%liste%'
+  loop
+    execute format('alter table public.ozel_fiyat drop constraint %I', c);
+  end loop;
+  alter table public.ozel_fiyat add constraint ozel_fiyat_liste_check check (liste in ('kampanya', 'ex', 'dinamik'));
+end $$;
 
 drop policy if exists ozel_fiyat_oku on public.ozel_fiyat;
 create policy ozel_fiyat_oku on public.ozel_fiyat for select to authenticated using (public.onayli_mi());
@@ -394,7 +407,7 @@ create policy teklif_toptan_oku on public.teklif_toptan for select to authentica
 
 -- teklif kaydedilince (yeni ya da ürünleri değişince) o anki toptan ve maliyet yazılır. Önceki değerler korunur: teklifin
 -- toptanı ve maliyeti sonradan fiyat listesi değişse de değişmez, yeni eklenen ürün o günün değerleriyle eklenir.
--- Özel fiyatlı üründe (kampanyalı, EX) maliyet listedeki özel fiyattır; dinamik listede toptanı yoksa (EX) toptan da özel fiyattır.
+-- Özel fiyatlı üründe (kampanyalı, EX, dinamik listedeki özel fiyat) maliyet listedeki özel fiyattır; dinamik listede toptanı yoksa (EX) toptan da özel fiyattır.
 create or replace function public.teklif_toptan_kaydet() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
@@ -435,7 +448,7 @@ revoke all on public.ozel_fiyat from anon;
 -- 8. kısa müşteri linki ---------------------------------------------------------------------------
 -- #/k/<teklif no>.<anahtar>: müşteri sayfası teklifi buradan okur (giriş gerekmez, anahtar doğruysa). Taslak ve onay bekleyen
 -- teklif açılmaz. Toptan, maliyet ve kâr dönmez; kampanya müşteriye "Kampanya: <ad> −hak ediş" olarak görünür (iki fiyat yönteminde de
--- hak ediş toplamdan düşülür). Satırın 7. alanı özel fiyat listesidir (kampanya, ex ya da null); stok ve teşhir notu dönmez.
+-- hak ediş toplamdan düşülür). Satırın 7. alanı özel fiyat listesidir (kampanya, ex, dinamik ya da null); stok ve teşhir notu dönmez.
 create or replace function public.musteri_paket(p_id text, p_anahtar text)
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(

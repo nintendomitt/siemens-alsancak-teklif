@@ -975,6 +975,16 @@ small.ozel-fiyat { color: #5B3FC4; font-weight: 600; }
 .kat-kutu.ex.aktif { border-color: var(--blue); background: var(--blue-50); box-shadow: inset 0 0 0 1px var(--blue); }
 .kat-kutu.ex.aktif b, .kat-kutu.ex.aktif small { color: var(--blue); }
 .serit.ozel { background: #F8F5FF; color: #3E2A8C; border: 1px solid #E4DCFC; }
+/* dinamik listedeki özel fiyat (mağaza ve reklam fiyatı, ikili kampanyalara girer): yeşil */
+.rozet-dinamik { background: var(--green-50); color: var(--green); box-shadow: inset 0 0 0 1px #C9F0D8; white-space: nowrap; }
+.ss-ozel.dinamik { color: var(--green); background: var(--green-50); }
+small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik b { color: var(--green); }
+.chip.chip-dinamik { border-color: #C9F0D8; background: var(--green-50); color: var(--green); }
+.chip.chip-dinamik.aktif { background: var(--green); border-color: var(--green); color: #fff; }
+.chip.chip-dinamik em { margin-left: 5px; font-weight: 700; }
+.kat-kutu.dinamik .ikon { color: var(--green); }
+.kat-kutu.dinamik.aktif { border-color: var(--green); background: var(--green-50); box-shadow: inset 0 0 0 1px var(--green); }
+.kat-kutu.dinamik.aktif b, .kat-kutu.dinamik.aktif small { color: var(--green); }
 .kmp-satir small.oneri-ozel { color: #5B3FC4; font-weight: 600; }
 .mt-ozel { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 7px; background: var(--blue-50); color: var(--blue); font-size: 11.5px; font-weight: 700; }
 
@@ -1019,6 +1029,16 @@ small.ozel-fiyat { color: #5B3FC4; font-weight: 600; }
 .kart-girdi b { padding: 0 12px 0 2px; color: var(--faint); font-weight: 600; font-size: 13px; }
 .kart-not { display: block; margin-top: 8px; text-align: right; font-size: 12.5px; color: var(--teal-700); font-variant-numeric: tabular-nums; }
 .kart-not.hata { color: var(--red); font-weight: 600; }
+/* nakit / havale adımı: paranın geldiği yer (Şeref, 4 Ara 2026): mağaza kasa ayrı ve geniş, altında havale yapılan bankalar */
+.nakit-yerler { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.nakit-yer { display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: #fff; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.nakit-yer:hover { border-color: var(--teal-100); background: #F7FBFB; }
+.nakit-yer.secili { border-color: var(--teal); background: var(--teal-50); box-shadow: inset 0 0 0 1px var(--teal); color: var(--teal-700); }
+.nakit-yer b { font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; }
+.nakit-yer.kasa { grid-column: 1 / -1; min-height: 50px; }
+.nakit-yer.kasa small { margin-left: auto; color: var(--muted); font-size: 12px; }
+.nakit-ara { grid-column: 1 / -1; margin-top: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+@media (max-width: 520px) { .nakit-yerler { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* rapor: ödeme şekli kutuları (nakit / kartla tek çekim / taksitli; kartta kartla çekilen tutar, v26); dokununca satış listesi süzülür (v25) */
 .rp-ara-baslik { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 10px; }
 .rp-ara-baslik b { font-size: 14px; font-weight: 700; }

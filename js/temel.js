@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=26';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=26';
+import { DEMO_KATALOG } from './katalog.js?v=27';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=27';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -307,14 +307,18 @@ function tabanUygula(d, satirlar) {
 async function tabanCek() {
   try { const { data, error } = await sb.rpc('fiyat_taban'); return error ? [] : (data || []); } catch (e) { return []; }
 }
-// Özel fiyat listeleri (Şeref'in dinamik listesindeki "KAHVE SÜPÜRGE KAMP" ve "EX Liste" sayfaları; her ay toptanla yüklenir,
+// Özel fiyat listeleri (Şeref'in dinamik listesindeki "KAHVE SÜPÜRGE KAMP" ve "EX Liste" sayfaları, FİYAT TEKLİF ET sayfasının alt
+// bloğundaki tekli özel fiyatlar; her ay toptanla yüklenir,
 // bütün onaylı kullanıcılar okur). Tablo yoksa (eski kurulum) boş döner.
 async function ozelCek() {
   try { return await hepsiniCek(() => sb.from('ozel_fiyat').select('kod,liste,urun_kod,ad,kategori,perakende,fiyat,web,adet,aciklama,ay').order('kod')); } catch (e) { return []; }
 }
 // Kampanyalı ürün kendi koduyla kalır, teklif fiyatı kampanyalı fiyattan kurulur (katalogda pasifse açılır). EX listesindeki ürün
 // ayrı bir üründür ("<kod>-EX"): ad, görsel ve özellikler asıl üründen, fiyat, liste fiyatı ve stok EX listesinden.
-// Özel fiyatlı ürün başka kampanyaya (hak ediş, hediye, çek) girmez, kampanya eşiğine sayılmaz (kampanyaHesapla).
+// Kampanyalı ve EX ürün başka kampanyaya (hak ediş, hediye, çek) girmez, kampanya eşiğine sayılmaz (kampanyaHesapla).
+// Dinamik listedeki özel fiyat (liste 'dinamik', "Özel fiyat"; Şeref, 4 Ara 2026: "dinamikte alt kısımda özel fiyatı olan bu özel
+// fiyattan çıksın"): ürün kendi koduyla kalır, teklif fiyatı bu fiyattan kurulur (toptanı listeden kalkmış ürün de, ör. KG86PAXB0N),
+// ama ikili kampanyalara, eşiğe ve çeke girer: Şeref'in set fiyatları özel fiyatlar − hak ediştir (9 kg çamaşır + kurutma seti: iki özel fiyat − 8.000 hak ediş).
 function ozelUygula(d, satirlar) {
   const urunler = d.katalog.urunler;
   const bul = new Map(urunler.map((u) => [u.kod, u]));
@@ -324,7 +328,7 @@ function ozelUygula(d, satirlar) {
     if (!(fiyat > 0) || !r.kod) continue;
     const per = sayi_(r.perakende) > 0 ? sayi_(r.perakende) : null;
     const ozel = { liste: r.liste, fiyat, adet: sayi_(r.adet), web: sayi_(r.web) > 0 ? sayi_(r.web) : null, aciklama: r.aciklama || '', ay: r.ay || '' };
-    if (r.liste === 'kampanya') {
+    if (r.liste === 'kampanya' || r.liste === 'dinamik') {
       let u = bul.get(r.kod);
       if (!u) {
         u = { kod: r.kod, ad: r.ad || r.kod, kategori: r.kategori || kategoriTahmin(r.kod), seri: '', gorsel: null, ozellik: [], oneCikan: [], kaynak: 'ozel', perakende: null, toptan: null };
@@ -343,13 +347,15 @@ function ozelUygula(d, satirlar) {
   }
   d.katalog.ozelVar = urunler.some((u) => u.ozel);
 }
-// teklif satırının özel fiyat listesi (kampanya, ex) ya da undefined: satıra yazılır, müşteri linki ve teklif ekranı bunu gösterir
+// teklif satırının özel fiyat listesi (kampanya, ex, dinamik) ya da undefined: satıra yazılır, müşteri linki ve teklif ekranı bunu gösterir
 export const ozelListe = (u) => (u && u.ozel ? u.ozel.liste : undefined);
 // görsel ve ad için ürün: EX satırı ("<kod>-EX") listeden kalkmışsa asıl ürün
 export const urunGorunum = (kod) => urunBul(kod) || (/-EX$/.test(String(kod)) ? urunBul(String(kod).slice(0, -3)) : undefined);
 // satır özel fiyatlı mı: satıra yazılmış liste (teklif anı) ya da ürünün bugünkü listesi
 // teklif satırı özel fiyatlı mı: satırın kendi işaretine bakılır (ürün sonradan listeye girdiyse eski satır net toptanla kalır)
 export const ozelSatirMi = (x) => !!(x && x.liste);
+// kampanyaya girmeyen özel liste: kampanyalı ürün ve EX stok (dinamik listedeki özel fiyatlı ürün kampanyaya girer)
+export const kampanyaDisi = (liste) => liste === 'kampanya' || liste === 'ex';
 // teklif toptanı kaydı olmayan kalemler (eski teklif ya da toptan yetkisi olmayan birinin eklediği ürün): güncel listeden
 function toptanTamamla(d) {
   const bul = new Map(d.katalog.urunler.map((u) => [u.kod, u]));
@@ -690,9 +696,9 @@ export function kodUyar(kod, desenler) {
     return d.endsWith('*') ? k.startsWith(d.slice(0, -1)) : k === d;
   });
 }
-// özel fiyatlı ürün (kampanyalı fiyat, EX stok) başka kampanyaya girmez
+// kampanyalı fiyat ve EX stok başka kampanyaya girmez; dinamik listedeki özel fiyatlı ürün girer
 export function slotUyar(slot, u) {
-  if (!u || u.kategori === 'Set' || u.ozel) return false;
+  if (!u || u.kategori === 'Set' || (u.ozel && kampanyaDisi(u.ozel.liste))) return false;
   if ((slot.kategoriler || []).length && !slot.kategoriler.includes(u.kategori)) return false;
   if ((slot.haric || []).length && kodUyar(u.kod, slot.haric)) return false;
   const kodlu = (slot.kodlar || []).length;
@@ -709,11 +715,11 @@ export function kampanyaDurumu(k, iso) {
 }
 export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   // tutar eşikli kampanya (ör. 150.000 TL beyaz eşya alana kahve makinesi): ilgili ürünlerin satır iskontolu tutarı eşiği geçmeli;
-  // özel fiyatlı satır (kampanyalı ürün, EX stok) eşiğe sayılmaz
+  // kampanyalı ve EX satırı eşiğe sayılmaz (dinamik listedeki özel fiyatlı satır sayılır)
   const esikTutari = (k) => kalemler.reduce((a, x) => {
     const kat = k.esik.kategoriler || [];
     const u = urunBul(x.kod) || { kategori: x.kategori };
-    if (ozelSatirMi(x)) return a;
+    if (kampanyaDisi(x.liste)) return a;
     return kat.length && !kat.includes(u.kategori) ? a : a + (x.fiyat > 0 ? x.fiyat : (x.perakende || 0) * (1 - (x.iskonto || 0) / 100)) * x.adet;
   }, 0);
   const esikTamam = (k) => !k.esik || !k.esik.tutar || esikTutari(k) >= k.esik.tutar;
@@ -721,8 +727,9 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   const birimler = [];
   kalemler.forEach((x) => {
     const u0 = urunBul(x.kod) || { kod: x.kod, kategori: x.kategori, seri: '' };
-    // kampanyaya uygunluk satırdan: özel fiyatlı satır girmez; net toptanla fiyatlanmış satır (ürün sonradan listeye girmiş olsa da) girer
-    const u = x.liste ? { ...u0, ozel: u0.ozel || { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0;
+    // kampanyaya uygunluk satırdan: kampanyalı ve EX satırı girmez; net toptanla ya da dinamik özel fiyatla fiyatlanmış satır (ürün
+    // sonradan kampanyalı listeye girmiş olsa da) girer
+    const u = kampanyaDisi(x.liste) ? { ...u0, ozel: { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0;
     for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
   });
   const deger = (k) => (k.tur === 'hediye' ? ((urunBul(k.hediyeKod) || {}).perakende || 1) / 1000 : (k.hakedis || 0));
@@ -796,7 +803,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   const cekKmp = (kampanyalar || []).filter((k) => k.tur === 'cek' && kampanyaDurumu(k, iso) === 'aktif');
   const cekler = [];
   kalemler.forEach((x) => {
-    if (ozelSatirMi(x)) return;
+    if (kampanyaDisi(x.liste)) return;
     const k = cekKmp.find((c) => (c.cekler || {})[x.kod]);
     if (k) cekler.push({ id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', kod: x.kod, adet: x.adet, birim: k.cekler[x.kod], tutar: k.cekler[x.kod] * x.adet });
   });
@@ -892,12 +899,18 @@ export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
 // "taksitli satış ise kaç taksit olduğu yazıyor"). 4 Ara'dan önce girilen kart satışlarında taksit yoktur, yalnız "Kredi kartı" yazar.
 // Kartla çekilen tutar da girilir (Şeref, 4 Ara 2026): t.kartProgram (taksitte kartın programı, ör. Bonus), t.kartTutar (elle
 // düzeltilmiş, küsüratsız tutar), t.kartHesap (taksit tablosuyla hesaplanan). Raporda satış tutarı bu tutardır (satisTutari).
-// uzun: kart programı ve kartla çekilen tutar da yazılır (teklif sayfası, geçmiş)
+// Nakit / havalede de alınan tutar düzenlenir ve paranın geldiği yer girilir (Şeref, 4 Ara 2026: "hangi bankaya havale edildiği ya
+// da nakit nereye geldiği"): t.nakitYeri (NAKIT_YERLERI'nden: mağaza kasası ya da havale yapılan banka), t.nakitTutar (alınan),
+// t.nakitHesap (o anki teklif tutarı).
+export const NAKIT_YERLERI = ['Mağaza kasa', 'Garanti Bankası', 'Akbank', 'Yapı Kredi', 'İş Bankası', 'Ziraat Bankası', 'QNB Finansbank',
+  'VakıfBank', 'Halkbank', 'TEB'];
+// uzun: kart programı, kartla çekilen ya da nakit alınan tutar da yazılır (teklif sayfası, geçmiş)
 export const tlKurus = (x) => (Number.isInteger(Math.round((x || 0) * 100) / 100)
   ? tl(x) : new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + ' TL');
 export const odemeYazi = (t, uzun = false) => {
   if (!t || !t.odeme) return '';
   const ad = ODEMELER[t.odeme] || t.odeme;
+  if (t.odeme === 'nakit') return [ad, t.nakitYeri, uzun && t.nakitTutar > 0 ? tlKurus(t.nakitTutar) : ''].filter(Boolean).join(' · ');
   if (t.odeme !== 'kart' || !t.taksit) return ad;
   let s = `${ad} · ${t.taksit > 1 ? t.taksit + ' taksit' : 'tek çekim'}`;
   if (uzun && t.kartProgram) s += ` (${t.kartProgram})`;
@@ -912,9 +925,14 @@ export const odemeTuru = (t) => {
   const n = Number(t.taksit) || 0;
   return n > 1 ? 'taksit' : n === 1 ? 'tek' : 'kart';
 };
-// satış tutarı (rapor, özet): kartla ödenen satışta kartla çekilen tutar, yoksa teklif tutarı (peşin). Şeref, 4 Ara 2026: "taksit
-// tutarı belirlendikten sonra raporda satış tutarı da aynı tutar yazmalı". Kâr ve iskonto peşin (nakit) fiyattan hesaplanır.
-export const satisTutari = (t, genel) => (t && t.odeme === 'kart' && Number(t.kartTutar) > 0 ? Number(t.kartTutar) : genel);
+// satış tutarı (rapor, özet): kartla ödenen satışta kartla çekilen tutar, nakitte alınan tutar, girilmediyse teklif tutarı (peşin).
+// Şeref, 4 Ara 2026: "taksit tutarı belirlendikten sonra raporda satış tutarı da aynı tutar yazmalı". Kâr ve iskonto peşin (nakit)
+// fiyattan hesaplanır: vade farkı ve küsürat düzeltmesi kâra yansımaz.
+export const satisTutari = (t, genel) => {
+  if (t && t.odeme === 'kart' && Number(t.kartTutar) > 0) return Number(t.kartTutar);
+  if (t && t.odeme === 'nakit' && Number(t.nakitTutar) > 0) return Number(t.nakitTutar);
+  return genel;
+};
 export const ODEME_TURLERI = { nakit: 'Nakit / havale', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli', kart: 'Kredi kartı (taksit girilmedi)' };
 const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz
 // satış tarihi: teklifin "satış oldu" ya da müşteri onayı anı
