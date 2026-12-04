@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=25';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=25';
+import { DEMO_KATALOG } from './katalog.js?v=26';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=26';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -891,7 +891,7 @@ export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
 // Kartla ödemede tek çekim mi, kaç taksit mi olduğu da girilir (t.taksit: 1 = tek çekim, 2–9 = taksit; Şeref, 4 Ara 2026:
 // "taksitli satış ise kaç taksit olduğu yazıyor"). 4 Ara'dan önce girilen kart satışlarında taksit yoktur, yalnız "Kredi kartı" yazar.
 // Kartla çekilen tutar da girilir (Şeref, 4 Ara 2026): t.kartProgram (taksitte kartın programı, ör. Bonus), t.kartTutar (elle
-// düzeltilmiş, küsüratsız tutar), t.kartHesap (taksit tablosuyla hesaplanan). Rapor bu tutarı kullanmaz, nakit (peşin) fiyatla sayar.
+// düzeltilmiş, küsüratsız tutar), t.kartHesap (taksit tablosuyla hesaplanan). Raporda satış tutarı bu tutardır (satisTutari).
 // uzun: kart programı ve kartla çekilen tutar da yazılır (teklif sayfası, geçmiş)
 export const tlKurus = (x) => (Number.isInteger(Math.round((x || 0) * 100) / 100)
   ? tl(x) : new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + ' TL');
@@ -912,6 +912,9 @@ export const odemeTuru = (t) => {
   const n = Number(t.taksit) || 0;
   return n > 1 ? 'taksit' : n === 1 ? 'tek' : 'kart';
 };
+// satış tutarı (rapor, özet): kartla ödenen satışta kartla çekilen tutar, yoksa teklif tutarı (peşin). Şeref, 4 Ara 2026: "taksit
+// tutarı belirlendikten sonra raporda satış tutarı da aynı tutar yazmalı". Kâr ve iskonto peşin (nakit) fiyattan hesaplanır.
+export const satisTutari = (t, genel) => (t && t.odeme === 'kart' && Number(t.kartTutar) > 0 ? Number(t.kartTutar) : genel);
 export const ODEME_TURLERI = { nakit: 'Nakit / havale', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli', kart: 'Kredi kartı (taksit girilmedi)' };
 const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz
 // satış tarihi: teklifin "satış oldu" ya da müşteri onayı anı

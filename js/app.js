@@ -7,13 +7,13 @@ import {
   fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum,
-  GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, odemeYazi, satisTarihi, yuvarla, tlKurus,
-} from './temel.js?v=25';
-import { TAKSIT } from './taksit.js?v=25';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=25';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=25';
-import { ListeYukle, sablonIndir } from './yukle.js?v=25';
-import { Raporlar } from './rapor.js?v=25';
+  GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
+} from './temel.js?v=26';
+import { TAKSIT } from './taksit.js?v=26';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=26';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=26';
+import { ListeYukle, sablonIndir } from './yukle.js?v=26';
+import { Raporlar } from './rapor.js?v=26';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -30,7 +30,7 @@ const TAKSIT_SAYILARI = (() => {
 })();
 // kartla çekilecek tutar (Şeref, 4 Ara 2026: taksit seçilince tutar görünsün, küsürat elle girilsin, 2.000 TL'ye kadar oynama
 // kabul): tek çekim peşin × (1 + tekCekim), n taksit peşin × (1 + kartın oranı); müşteri sayfasındaki ödeme tablosuyla aynı
-// yuvarlama. Oran bankaya göre değiştiği için taksitte kartın programı da seçilir. Rapor bu tutarı kullanmaz (nakit fiyatla sayar).
+// yuvarlama. Oran bankaya göre değiştiği için taksitte kartın programı da seçilir. Raporda satış tutarı bu tutardır (satisTutari).
 const KART_OYNAMA = 2000;
 const kartProgramlari = (n) => ((TAKSIT && TAKSIT.programlar) || []).filter((p) => p.oranlar && Number.isFinite(Number(p.oranlar[n])));
 const kartTutari = (pesin, n, programAd) => {
@@ -297,7 +297,7 @@ function Ozet({ k }) {
     <div class="kpi-izgara">
       <div class="kart kpi"><small><${Ikon} ad="liste" boyut=${15} />${yonetici ? 'Son 30 gün teklif' : 'Son 30 gün teklifleriniz'}</small><b>${son.length}</b><span>${acik.length} teklif müşteride açık</span></div>
       <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />${yonetici ? 'Teklif tutarı' : 'Teklif tutarınız'}</small><b>${tl(toplam)}</b><span>son 30 gün, KDV dahil</span></div>
-      <div class="kart kpi"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan' : 'Onaylanan teklifleriniz'}</small><b>${onay.length}</b><span>${tl(onay.reduce((a, t) => a + tutar(t, adim), 0))} · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></div>
+      <div class="kart kpi"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan' : 'Onaylanan teklifleriniz'}</small><b>${onay.length}</b><span>${tl(onay.reduce((a, t) => a + satisTutari(t, tutar(t, adim)), 0))} · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></div>
       <div class=${'kart kpi' + (cakisma.length ? ' uyari' : '')}><small><${Ikon} ad="uyari" boyut=${15} />Açık çakışma</small><b>${cakisma.length}</b><span>aynı müşteriye farklı fiyat</span></div>
     </div>
     <div class="ozet-izgara">
@@ -1103,7 +1103,7 @@ function TeklifDetay({ k, id, yeni }) {
           ${kartN === 1 || kartPr || !kartPrVar ? html`<label class="kart-girdi-satir" id="kart-tutar"><span><b>Kartla çekilen tutar</b><small>Küsüratı elle düzeltebilirsiniz</small></span>
               <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label="Kartla çekilen tutar" value=${kartMetin} onInput=${(e) => setKartMetin(e.currentTarget.value)} onKeyDown=${(e) => { if (e.key === 'Enter') kartKaydet(); }} /><b>TL</b></span></label>
             <small class=${'kart-not' + (kartHata ? ' hata' : '')}>${kartHata || [kartHes > 0 ? `Hesaplanan ${tl(kartHes)}${Math.abs(kartFark) >= 0.5 ? ` · fark ${kartFark > 0 ? '+' : '−'}${tlKurus(Math.abs(kartFark))}` : ''}` : '', kartN > 1 && kartSayi > 0 ? `aylık ${tlKurus(Math.round((kartSayi / kartN) * 100) / 100)}` : ''].filter(Boolean).join(' · ')}</small>` : null}
-          <p class="ipucu" style="margin-top:14px">Hesaplanan tutardan en çok ${tl(KART_OYNAMA)} oynanabilir. Raporda bu satış nakit fiyatla (${tl(h.genel)}) sayılır; kartla çekilen tutar rapora girmez.</p>`
+          <p class="ipucu" style="margin-top:14px">Hesaplanan tutardan en çok ${tl(KART_OYNAMA)} oynanabilir. Raporda satış tutarı olarak kartla çekilen bu tutar yazar.</p>`
         : html`<div class="secim-kutu odeme-secim">${Object.entries(ODEMELER).map(([o, ad]) => html`<button class=${'secim' + (t.odeme === o ? ' secili' : '')} onClick=${() => (o === 'kart' ? setKartAdim(true) : odemeGir(o, odemeSor === 'satis'))}>
             <b><${Ikon} ad=${o} boyut=${18} />${ad}</b><small>${o === 'kart' ? 'Taksit sayısı ve kartla çekilen tutar sonraki adımda' : 'Nakit, havale ya da EFT'}</small></button>`)}</div>
           <p class="ipucu" style="margin-top:12px">Satış raporda ödeme şekliyle görünür.</p>`}
