@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=24';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=24';
+import { DEMO_KATALOG } from './katalog.js?v=25';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=25';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -890,11 +890,29 @@ export const DURUMLAR = {
 export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
 // Kartla ödemede tek çekim mi, kaç taksit mi olduğu da girilir (t.taksit: 1 = tek çekim, 2–9 = taksit; Şeref, 4 Ara 2026:
 // "taksitli satış ise kaç taksit olduğu yazıyor"). 4 Ara'dan önce girilen kart satışlarında taksit yoktur, yalnız "Kredi kartı" yazar.
-export const odemeYazi = (t) => {
+// Kartla çekilen tutar da girilir (Şeref, 4 Ara 2026): t.kartProgram (taksitte kartın programı, ör. Bonus), t.kartTutar (elle
+// düzeltilmiş, küsüratsız tutar), t.kartHesap (taksit tablosuyla hesaplanan). Rapor bu tutarı kullanmaz, nakit (peşin) fiyatla sayar.
+// uzun: kart programı ve kartla çekilen tutar da yazılır (teklif sayfası, geçmiş)
+export const tlKurus = (x) => (Number.isInteger(Math.round((x || 0) * 100) / 100)
+  ? tl(x) : new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + ' TL');
+export const odemeYazi = (t, uzun = false) => {
   if (!t || !t.odeme) return '';
   const ad = ODEMELER[t.odeme] || t.odeme;
-  return t.odeme === 'kart' && t.taksit ? `${ad} · ${t.taksit > 1 ? t.taksit + ' taksit' : 'tek çekim'}` : ad;
+  if (t.odeme !== 'kart' || !t.taksit) return ad;
+  let s = `${ad} · ${t.taksit > 1 ? t.taksit + ' taksit' : 'tek çekim'}`;
+  if (uzun && t.kartProgram) s += ` (${t.kartProgram})`;
+  if (uzun && t.kartTutar > 0) s += ` · ${tlKurus(t.kartTutar)}`;
+  return s;
 };
+// raporda ödeme türü: nakit, tek (kartla tek çekim), taksit (kartla 2+ taksit), kart (taksiti girilmemiş eski kart satışı),
+// '' (ödeme girilmedi). Şeref, 4 Ara 2026: "taksitli mi kredi kartı mı olduğu ve kaç taksit olduğu" raporda görünsün.
+export const odemeTuru = (t) => {
+  if (t.odeme === 'nakit') return 'nakit';
+  if (t.odeme !== 'kart') return '';
+  const n = Number(t.taksit) || 0;
+  return n > 1 ? 'taksit' : n === 1 ? 'tek' : 'kart';
+};
+export const ODEME_TURLERI = { nakit: 'Nakit / havale', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli', kart: 'Kredi kartı (taksit girilmedi)' };
 const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz
 // satış tarihi: teklifin "satış oldu" ya da müşteri onayı anı
 export function satisTarihi(t) {
