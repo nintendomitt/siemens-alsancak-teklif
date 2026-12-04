@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=23';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=23';
+import { DEMO_KATALOG } from './katalog.js?v=24';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=24';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -888,6 +888,13 @@ export const DURUMLAR = {
 // şekli (nakit / kart) girilir; onaylanıp ödemesi girilmeden ayı kapanan sipariş "Tamamlanmadı" olur ve satışlardan çıkar (raporda
 // "Tamamlanmayan siparişler"); ödeme sonradan girilirse satışa döner. Durumlar hesapla bulunur, veritabanındaki durum değişmez.
 export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
+// Kartla ödemede tek çekim mi, kaç taksit mi olduğu da girilir (t.taksit: 1 = tek çekim, 2–9 = taksit; Şeref, 4 Ara 2026:
+// "taksitli satış ise kaç taksit olduğu yazıyor"). 4 Ara'dan önce girilen kart satışlarında taksit yoktur, yalnız "Kredi kartı" yazar.
+export const odemeYazi = (t) => {
+  if (!t || !t.odeme) return '';
+  const ad = ODEMELER[t.odeme] || t.odeme;
+  return t.odeme === 'kart' && t.taksit ? `${ad} · ${t.taksit > 1 ? t.taksit + ' taksit' : 'tek çekim'}` : ad;
+};
 const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz
 // satış tarihi: teklifin "satış oldu" ya da müşteri onayı anı
 export function satisTarihi(t) {

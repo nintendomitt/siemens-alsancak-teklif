@@ -1,8 +1,8 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=23';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=23';
-import { TAKSIT } from './taksit.js?v=23';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=24';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=24';
+import { TAKSIT } from './taksit.js?v=24';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 // ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)
@@ -126,6 +126,10 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
   const gecti = kalan < 0 || fiyatAyi(p.d) < fiyatAyi(new Date().toISOString());
   // ek indirimin yüzdesi yalnız yuvarlak ise yazılır (elle yazılan toplamda yüzde küsuratlıdır, yalnız tutar görünür)
   const ekYuzde = p.e && Math.abs(p.e * 10 - Math.round(p.e * 10)) < 1e-6 ? ` (${yuzdeSayi(p.e)})` : '';
+  // elle yazılan toplam ara toplamın üstündeyse (p.e < 0; Şeref, 4 Ara 2026) fiyat farkı müşteriye ayrı satır olarak gösterilmez:
+  // ürünler liste fiyatıyla görünür, toplam liste fiyatından tek "size özel indirim" olarak düşülür (kampanyalar fiyata dahil)
+  const fark = p.e < 0;
+  const satirlar = fark ? h.satirlar.map((s) => ({ ...s, birim: s.perakende, toplam: s.perakende * s.adet, fiyat: 0, iskonto: 0 })) : h.satirlar;
   const tel = (d && d.ayarlar.merkezTel) || '0850 307 02 57';
   const telLink = 'tel:' + tel.replace(/\s/g, '');
   const onayla = () => {
@@ -150,13 +154,13 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
       ${cekToplam ? html`<div class="mt-cek-kutu"><${Ikon} ad="kutu" /><span>Ayrıca <b>${tl(cekToplam)}</b> ${cekAd.toLocaleLowerCase('tr-TR')} kazanıyorsunuz</span><em>Hediye</em></div>` : null}
       <section>
         <h2 class="mt-baslik">Ürünler <small>Koda dokunun, özellikler açılsın</small></h2>
-        <div class="mt-urunler">${h.satirlar.map((s) => html`<article class="mt-urun" key=${s.kod}>
+        <div class="mt-urunler">${satirlar.map((s) => html`<article class="mt-urun" key=${s.kod}>
           <button class="mt-urun-gorsel" onClick=${() => setDetay(s)} aria-label=${s.gkod + ' ayrıntı'}><${UrunGorsel} u=${s.u || s} boyut=${96} /></button>
           <div class="mt-urun-bilgi">
-            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.gkod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${s.liste === 'kampanya' && !kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı fiyat</span>` : null}${s.liste === 'ex' ? html`<span class="mt-ozel"><${Ikon} ad="kutu" boyut=${12} />Stoktan özel fiyat</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
+            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.gkod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${s.liste === 'kampanya' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı fiyat</span>` : null}${s.liste === 'ex' ? html`<span class="mt-ozel"><${Ikon} ad="kutu" boyut=${12} />${fark ? 'Stok ürünü' : 'Stoktan özel fiyat'}</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
             <h3>${s.u ? s.u.ad : s.ad}</h3>
             ${s.u && s.u.kategori === 'Set' ? html`<p class="mt-set">${(s.u.parcalar || []).length} parçalı set${s.u.setAvantaj ? ` · set avantajı ${tl(s.u.setAvantaj)}` : ''}</p>` : null}
-            ${maliyetli && s.birim < s.perakende ? html`<small class="mt-liste">Liste fiyatı <s>${tl(s.perakende)}</s></small>` : null}
+            ${maliyetli && s.birim < s.perakende ? html`<small class="mt-liste">Liste fiyatı <s>${tl(s.perakende)}</s></small>` : fark ? html`<small class="mt-liste">Liste fiyatı</small>` : null}
             <div class="mt-fiyat">${!maliyetli && s.birim < s.perakende ? html`<s>${tl(s.perakende)}</s>` : null}<b>${tl(s.birim)}</b>${indirimYuzde(s) ? html`<em>${yuzdeYaz(indirimYuzde(s))} indirim</em>` : null}</div>
             ${s.adet > 1 ? html`<div class="mt-adet">${s.adet} adet · toplam <b>${tl(s.toplam)}</b></div>` : null}
           </div>
@@ -164,11 +168,13 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
       </section>
       <section class="mt-ozet">
         <div class="oz-satir"><span>Liste fiyatı toplamı</span><b>${tl(h.liste)}</b></div>
-        ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>${maliyetli ? 'Size özel indirim' : 'Ürün indirimleri'}</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
-        ${kampanyalar.map((x) => (x.tutar > 0
+        ${fark ? (h.indirim > 0 ? html`<div class="oz-satir eksi"><span>Size özel indirim</span><b>−${tl(h.indirim)}</b></div>` : null)
+          : h.satirIndirim ? html`<div class="oz-satir eksi"><span>${maliyetli ? 'Size özel indirim' : 'Ürün indirimleri'}</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
+        ${kampanyalar.map((x) => (fark ? (h.indirim > 0 ? html`<div class="oz-satir"><span>Kampanya: ${x.ad}</span><b class="yesil">Fiyata dahil</b></div>` : null)
+          : x.tutar > 0
           ? html`<div class="oz-satir eksi"><span>Kampanya: ${x.ad}</span><b>−${tl(x.tutar)}</b></div>`
           : html`<div class="oz-satir"><span>Kampanya: ${x.ad}</span><b class="yesil">Fiyata dahil</b></div>`))}
-        ${p.e ? html`<div class="oz-satir eksi"><span>Size özel ek indirim${ekYuzde}</span><b>−${tl(h.ekTutar)}</b></div>` : null}
+        ${p.e > 0 ? html`<div class="oz-satir eksi"><span>Size özel ek indirim${ekYuzde}</span><b>−${tl(h.ekTutar)}</b></div>` : null}
         ${hediyeler.map((x) => html`<div class="oz-satir"><span>Hediye: ${x.u ? x.u.ad : x.kod}</span><b class="yesil">Hediye</b></div>`)}
         ${cekToplam ? html`<div class="oz-satir oz-cek-satir"><span>${cekAd} (ayrıca verilir)</span><b>+${tl(cekToplam)}</b></div>` : null}
         <div class="oz-genel"><span>Ödenecek tutar</span><b>${tl(h.genel)}</b><small>${(d && d.ayarlar.kdvNotu) || 'Fiyatlara KDV dahildir.'}</small></div>

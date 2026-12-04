@@ -995,6 +995,11 @@ small.ozel-fiyat { color: #5B3FC4; font-weight: 600; }
 .elle-not.amber { color: var(--amber); font-weight: 600; }
 .odeme-secim b { display: flex; align-items: center; gap: 8px; }
 .secim.secili { border-color: var(--teal); background: var(--teal-50); }
+/* kartla ödeme: tek çekim ya da taksit sayısı (4 Ara 2026) */
+.taksit-secim { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.taksit-secim .secim { padding: 12px 10px; text-align: center; justify-items: center; }
+/* rapor: Kredi kartı kutusunda tek çekim / taksit dökümü */
+.kpi .rp-alt { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .tablo td small.amber { color: var(--amber); font-weight: 600; }
 .rp-odeme-uyari { margin: -6px 0 18px; }
 .rp-kapanmayan small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
