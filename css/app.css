@@ -1046,6 +1046,41 @@ small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar 
 .nakit-yer.kasa small { margin-left: auto; color: var(--muted); font-size: 12px; }
 .nakit-ara { grid-column: 1 / -1; margin-top: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 @media (max-width: 520px) { .nakit-yerler { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* parçalı ödeme: bir kısmı nakit, bir kısmı kart ya da iki kart (5 Ara 2026, v29) */
+.odeme-secim .secim.parcali { grid-column: 1 / -1; }
+.parcalar { display: grid; gap: 10px; }
+.parca { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 8px; background: #fff; }
+.parca-bas { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.parca-bas > b { font-size: 13.5px; }
+.parca-tur { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.parca-tur button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; background: #fff; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.parca-tur button + button { border-left: 1px solid var(--line); }
+.parca-tur button:hover { color: var(--ink-2); background: #F7FBFB; }
+.parca-tur button.secili { background: var(--teal-50); color: var(--teal-700); box-shadow: inset 0 0 0 1px var(--teal); }
+.parca-sil { margin-left: auto; }
+.parca-satir { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.parca-satir select { flex: 1 1 150px; min-width: 0; height: 46px; border: 1px solid var(--line); border-radius: 11px; padding: 0 10px; background: #fff; font-size: 13.5px; }
+.parca-satir select:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px rgba(20,138,136,.14); }
+.parca-satir .kart-girdi { margin-left: auto; }
+.parca-satir .kart-girdi input { width: 130px; }
+.parca-not { display: block; margin-top: 6px; text-align: right; font-size: 12px; color: var(--teal-700); font-variant-numeric: tabular-nums; }
+.parca-ekle { margin-top: 10px; }
+.parca-ozet { display: grid; gap: 4px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.parca-ozet div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.parca-ozet span { color: var(--muted); }
+.parca-ozet .toplam span { color: var(--ink-2); font-weight: 650; }
+.parca-ozet .toplam small { color: var(--faint); font-weight: 500; font-size: 11.5px; margin-left: 4px; }
+.parca-ozet .toplam b { font-size: 15px; }
+.yetki-not.parcali-not { align-items: flex-start; }
+.parcali-not > .ikon { margin-top: 1px; flex: none; }
+.parcali-not > div { display: grid; gap: 4px; }
+.parca-liste { margin: 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-2); }
+.parca-ozet b { white-space: nowrap; }
+@media (max-width: 520px) {
+  .parca-satir select { flex-basis: 100%; }
+  .parca-satir .kart-girdi { margin-left: 0; width: 100%; }
+  .parca-satir .kart-girdi input { flex: 1; width: auto; min-width: 0; }
+}
 /* rapor: ödeme şekli kutuları (nakit / kartla tek çekim / taksitli; kartta kartla çekilen tutar, v26); dokununca satış listesi süzülür (v25) */
 .rp-ara-baslik { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 10px; }
 .rp-ara-baslik b { font-size: 14px; font-weight: 700; }
@@ -1078,6 +1113,14 @@ small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar 
   .tablo td small.rp-odeme-mobil.turuncu { color: var(--orange); }
 }
 .rp-odeme-uyari { margin: -6px 0 18px; }
+/* rapor: parçalı ödenen satışlar (v29); dokununca satış listesi parçalılara süzülür */
+.rp-parcali { display: flex; align-items: center; gap: 8px; width: 100%; margin: -6px 0 18px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font: inherit; font-size: 12.5px; line-height: 1.4; text-align: left; color: var(--ink-2); cursor: pointer; }
+.rp-parcali:hover { border-color: var(--teal-100); background: #F7FBFB; }
+.rp-parcali.secili { border-color: var(--teal); background: var(--teal-50); }
+.rp-parcali > .ikon { color: var(--teal-700); flex: none; }
+.rp-parcali span { flex: 1; }
+.rp-parcali small { flex: none; color: var(--teal-700); font-weight: 650; }
+.rp-parcali + .rp-odeme-uyari { margin-top: -10px; }
 .rp-kapanmayan small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
 .turuncu-yazi { color: var(--orange); }
 /* v22: Tamamlanmayan sütunu eklenince kişi tablosu dar ekranda sığsın: unvan · şube gerekirse alt satıra iner */

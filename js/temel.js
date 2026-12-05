@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=28';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=28';
+import { DEMO_KATALOG } from './katalog.js?v=29';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=29';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -906,7 +906,7 @@ export const DURUMLAR = {
 // "Otomatik red" olur: düzenlenemez, müşteri linki kapanır, yalnız kopyalanır (kopya güncel fiyatla gelir). Satış kapanırken ödeme
 // şekli (nakit / kart) girilir; onaylanıp ödemesi girilmeden ayı kapanan sipariş "Tamamlanmadı" olur ve satışlardan çıkar (raporda
 // "Tamamlanmayan siparişler"); ödeme sonradan girilirse satışa döner. Durumlar hesapla bulunur, veritabanındaki durum değişmez.
-export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
+export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı', parcali: 'Parçalı ödeme' };
 // Kartla ödemede tek çekim mi, kaç taksit mi olduğu da girilir (t.taksit: 1 = tek çekim, 2–9 = taksit; Şeref, 4 Ara 2026:
 // "taksitli satış ise kaç taksit olduğu yazıyor"). 4 Ara'dan önce girilen kart satışlarında taksit yoktur, yalnız "Kredi kartı" yazar.
 // Kartla çekilen tutar da girilir (Şeref, 4 Ara 2026): t.kartProgram (taksitte kartın programı, ör. Bonus), t.kartTutar (elle
@@ -916,12 +916,33 @@ export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı' };
 // t.nakitHesap (o anki teklif tutarı).
 export const NAKIT_YERLERI = ['Mağaza kasa', 'Garanti Bankası', 'Akbank', 'Yapı Kredi', 'İş Bankası', 'Ziraat Bankası', 'QNB Finansbank',
   'VakıfBank', 'Halkbank', 'TEB'];
+// Parçalı ödeme (Şeref, 5 Ara 2026: "teklif tutarının bir kısmını nakit bir kısmını kartla verenler için … tutar girilme alanında
+// parçalı olarak girebilsinler, … rapora da yansısın"): t.odeme 'parcali', t.parcalar (en az iki parça), t.parcaliHesap (o anki
+// teklif tutarı). Parça { tur: 'nakit', yer, tutar } (alınan tutar ve paranın geldiği yer) ya da { tur: 'kart', taksit, program,
+// tutar, pesin } (kartla çekilen tutar ve vade farkı düşülmüş peşin karşılığı). İki kart da olur. Parçaların peşin karşılıkları
+// toplamı teklif tutarından en çok 2.000 TL oynayabilir; satış tutarı parçaların toplamıdır, raporda her parça kendi kutusunda sayılır.
+const parcaTutar = (p) => Number(p && p.tutar) || 0;
+const gecerliParcalar = (t) => (t.parcalar || []).filter((p) => p && parcaTutar(p) > 0);
 // uzun: kart programı, kartla çekilen ya da nakit alınan tutar da yazılır (teklif sayfası, geçmiş)
 export const tlKurus = (x) => (Number.isInteger(Math.round((x || 0) * 100) / 100)
   ? tl(x) : new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + ' TL');
+// parça yazısı. Uzun: "Mağaza kasa 50.000 TL", "Kart 6 taksit (Bonus) 75.500 TL"; kısa: "nakit", "havale", "6 taksit", "tek çekim"
+export const parcaYazi = (p, uzun = true) => {
+  if (p.tur === 'nakit') {
+    if (!uzun) return !p.yer || p.yer === NAKIT_YERLERI[0] ? 'nakit' : 'havale';
+    return `${p.yer || 'Nakit / havale'} ${tlKurus(parcaTutar(p))}`;
+  }
+  const n = Number(p.taksit) || 0;
+  const tk = n > 1 ? `${n} taksit` : n === 1 ? 'tek çekim' : 'kart';
+  return uzun ? `Kart ${tk}${p.program ? ` (${p.program})` : ''} ${tlKurus(parcaTutar(p))}` : tk;
+};
 export const odemeYazi = (t, uzun = false) => {
   if (!t || !t.odeme) return '';
   const ad = ODEMELER[t.odeme] || t.odeme;
+  if (t.odeme === 'parcali') {
+    const p = gecerliParcalar(t);
+    return [uzun ? ad : 'Parçalı', p.map((x) => parcaYazi(x, uzun)).join(' + ')].filter(Boolean).join(' · ');
+  }
   if (t.odeme === 'nakit') return [ad, t.nakitYeri, uzun && t.nakitTutar > 0 ? tlKurus(t.nakitTutar) : ''].filter(Boolean).join(' · ');
   if (t.odeme !== 'kart' || !t.taksit) return ad;
   let s = `${ad} · ${t.taksit > 1 ? t.taksit + ' taksit' : 'tek çekim'}`;
@@ -932,6 +953,7 @@ export const odemeYazi = (t, uzun = false) => {
 // raporda ödeme türü: nakit, tek (kartla tek çekim), taksit (kartla 2+ taksit), kart (taksiti girilmemiş eski kart satışı),
 // '' (ödeme girilmedi). Şeref, 4 Ara 2026: "taksitli mi kredi kartı mı olduğu ve kaç taksit olduğu" raporda görünsün.
 export const odemeTuru = (t) => {
+  if (t.odeme === 'parcali') return 'parcali';
   if (t.odeme === 'nakit') return 'nakit';
   if (t.odeme !== 'kart') return '';
   const n = Number(t.taksit) || 0;
@@ -941,11 +963,29 @@ export const odemeTuru = (t) => {
 // Şeref, 4 Ara 2026: "taksit tutarı belirlendikten sonra raporda satış tutarı da aynı tutar yazmalı". Kâr ve iskonto peşin (nakit)
 // fiyattan hesaplanır: vade farkı ve küsürat düzeltmesi kâra yansımaz.
 export const satisTutari = (t, genel) => {
+  if (t && t.odeme === 'parcali') {
+    const s = gecerliParcalar(t).reduce((a, p) => a + parcaTutar(p), 0);
+    if (s > 0) return Math.round(s * 100) / 100;
+  }
   if (t && t.odeme === 'kart' && Number(t.kartTutar) > 0) return Number(t.kartTutar);
   if (t && t.odeme === 'nakit' && Number(t.nakitTutar) > 0) return Number(t.nakitTutar);
   return genel;
 };
-export const ODEME_TURLERI = { nakit: 'Nakit / havale', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli', kart: 'Kredi kartı (taksit girilmedi)' };
+export const ODEME_TURLERI = { nakit: 'Nakit / havale', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli', kart: 'Kredi kartı (taksit girilmedi)',
+  parcali: 'Parçalı ödeme' };
+// her ödemeyi parçalara çevirir (rapor, Excel): nakit ve kart satışı tek parçadır (tutarı satış tutarı); ödeme girilmediyse boş
+export const odemeParcalari = (t, genel) => {
+  if (!t || !t.odeme) return [];
+  if (t.odeme === 'parcali') return gecerliParcalar(t);
+  const tutar = satisTutari(t, genel);
+  if (t.odeme === 'nakit') return [{ tur: 'nakit', yer: t.nakitYeri || '', tutar }];
+  if (t.odeme === 'kart') return [{ tur: 'kart', taksit: Number(t.taksit) || 0, program: t.kartProgram || '', tutar }];
+  return [];
+};
+// parçanın rapordaki ödeme türü: nakit, tek (kartla tek çekim), taksit (2+ taksit), kart (taksiti girilmemiş eski kart satışı)
+export const parcaTuru = (p) => (p.tur === 'nakit' ? 'nakit' : Number(p.taksit) > 1 ? 'taksit' : Number(p.taksit) === 1 ? 'tek' : 'kart');
+// satışın değdiği ödeme türleri (rapordaki kutular ve süzme): parçalı satış birden çok türe değer
+export const odemeTurleri = (t, genel) => [...new Set(odemeParcalari(t, genel).map(parcaTuru))];
 const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz
 // satış tarihi: teklifin "satış oldu" ya da müşteri onayı anı
 export function satisTarihi(t) {
