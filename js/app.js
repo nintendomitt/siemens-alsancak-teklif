@@ -9,12 +9,12 @@ import {
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi,
-} from './temel.js?v=29';
-import { TAKSIT } from './taksit.js?v=29';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=29';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=29';
-import { ListeYukle, sablonIndir } from './yukle.js?v=29';
-import { Raporlar } from './rapor.js?v=29';
+} from './temel.js?v=30';
+import { TAKSIT } from './taksit.js?v=30';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=30';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=30';
+import { ListeYukle, sablonIndir } from './yukle.js?v=30';
+import { Raporlar } from './rapor.js?v=30';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -108,7 +108,7 @@ function KampanyaBlok({ uygulanan, cekler, oneriler, oneriSec, kapat, kapali, ge
     ${(oneriler || []).map((o) => html`<div class="kmp-satir oneri">
       <span class="kmp-ikon"><${Ikon} ad="arti" boyut=${16} /></span>
       <div><b>${o.slot.ad} ${o.degisim ? 'seçilirse' : 'eklenirse'} kampanya uygulanır</b><small>${o.ad}${o.tutar ? ` · teklifte ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small>
-        ${(o.ozelEngel || []).length ? html`<small class="oneri-ozel">${o.ozelEngel.join(', ')} özel fiyatlı (kampanyalı ya da EX) olduğu için bu kampanyaya girmez</small>` : null}</div>
+        ${(o.ozelEngel || []).length ? html`<small class="oneri-ozel">${o.ozelEngel.join(', ')} özel fiyatlı olduğu için bu kampanyaya girmez</small>` : null}</div>
       ${oneriSec ? html`<button class="btn btn-mini btn-ikincil" onClick=${() => oneriSec(o)}>Uygun ürünler</button>` : null}
     </div>`)}
     ${(kapali || []).length ? html`<div class="kmp-kapali"><${Ikon} ad="bilgi" boyut=${14} />Bu teklifte uygulanmayan: ${kapali.map((x, i) => html`${i ? ', ' : ''}<button class="baglanti" onClick=${() => geriAc(x.id)}>${x.ad} (geri al)</button>`)}</div>` : null}
@@ -463,7 +463,7 @@ function OzelRozet({ u, liste, stok }) {
 }
 function ToptanEtiket({ u, kisa }) {
   if (u && u.ozel && u.ozel.fiyat > 0) {
-    return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'ozel-fiyat ' + u.ozel.liste} title=${ozelFiyatAd(u.ozel.liste) + ': teklif fiyatı bundan iskontoyla kurulur'}>${kisa ? (u.ozel.liste === 'ex' ? 'EX ' : u.ozel.liste === 'dinamik' ? 'ÖF ' : 'KF ') : ozelFiyatAd(u.ozel.liste) + ' '}${tl(u.ozel.fiyat)}${!kisa && u.ozel.adet != null ? ` · stok ${u.ozel.adet}` : ''}</small>`;
+    return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'ozel-fiyat ' + u.ozel.liste} title=${ozelFiyatAd(u.ozel.liste) + ': teklif fiyatı bu fiyattan kurulur, iskonto girilmez'}>${kisa ? (u.ozel.liste === 'ex' ? 'EX ' : u.ozel.liste === 'dinamik' ? 'ÖF ' : 'KF ') : ozelFiyatAd(u.ozel.liste) + ' '}${tl(u.ozel.fiyat)}${!kisa && u.ozel.adet != null ? ` · stok ${u.ozel.adet}` : ''}</small>`;
   }
   const tp = urunMaliyet(u);
   if (!tp.toptanTahmini) return html`<small class=${kisa ? 'sp-toptan' : ''} title=${tp.toptan ? `Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik` : 'Toptan − montaj fiyat farkı + lojistik'}>${kisa ? 'NT ' : 'Net toptan '}${tl(tp.maliyet)}</small>`;
@@ -511,7 +511,7 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
   const ozelL = s.liste;
   const ta = tabanAdi(ozelL);
   const tabanAd = ta.ad;
-  const tabanBaslik = ozelL ? (toptanGor && s.toptan > 0 && Math.abs(s.toptan - maliyetAl(s)) >= 1 ? `Dinamik listede toptan ${tl(s.toptan)}; teklif fiyatı ${ta.den} iskontoyla kurulur` : `Teklif fiyatı ${ta.den} iskontoyla kurulur`)
+  const tabanBaslik = ozelL ? (toptanGor && s.toptan > 0 && Math.abs(s.toptan - maliyetAl(s)) >= 1 ? `Dinamik listede toptan ${tl(s.toptan)}; teklif fiyatı ${ta.den} kurulur, iskonto girilmez` : `Teklif fiyatı ${ta.den} kurulur, iskonto girilmez`)
     : toptanGor && s.toptan ? `Toptan ${tl(s.toptan)} − montaj fiyat farkı + lojistik` : 'Toptan − montaj fiyat farkı + lojistik';
   const stok = ozelL && u && u.ozel && u.ozel.adet != null ? u.ozel.adet : null;
   const exYok = ozelL === 'ex' && !(u && u.ozel); // EX satırı ama ürün artık EX listesinde yok (stok bitmiş olabilir)
@@ -857,7 +857,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
             <div class="toplu-isk">${acikKalemler.length ? html`<span>Tüm satırlara iskonto</span>
               ${[0, 5, 8, 10].map((v) => html`<button class=${'chip' + (hepsi(v) ? ' aktif' : '')} onClick=${() => setKalemler((ks) => ks.map((x) => (kilitli(x) ? x : { ...x, iskonto: v })))}>${v ? yuzdeSayi(v) : maliyetli ? 'Net toptan' : 'Liste'}</button>`)}`
               : html`<span class="isk-yok"><${Ikon} ad="kilit" boyut=${14} />Bütün ürünler özel fiyatlı: iskonto yapılmaz</span>`}
-              ${maliyetli ? html`<small class="fiyat-yontem">Fiyat net toptandan (toptan − montaj farkı + lojistik); iskonto satırdan, kampanya toplamdan düşülür${ozelSatirVar ? '. Özel fiyatlı, kampanyalı ve EX ürünler listedeki fiyattan ve iskontosuz gelir: tüm satırlara iskonto, ek iskonto ve elle toplam bunlara yansımaz' : ''}${kampanyaDisiVar ? '. Kampanyalı ve EX ürün, kahve makinesi kampanyası dışında başka kampanyaya girmez' : ''}</small>` : null}
+              ${maliyetli ? html`<small class="fiyat-yontem">Fiyat net toptandan (toptan − montaj farkı + lojistik); iskonto satırdan, kampanya toplamdan düşülür${ozelSatirVar ? '. Özel fiyatlı, kampanyalı ve EX ürünler listedeki fiyattan ve iskontosuz gelir: tüm satırlara iskonto, ek iskonto ve elle toplam bunlara yansımaz' : ''}${kampanyaDisiVar ? '. Kampanyalı ve EX ürün başka kampanyaya girmez' : ''}</small>` : null}
             </div>
             <div class="kalem-baslik"><span></span><span>Ürün</span><span>Adet</span><span>İskonto</span><span>Tutar</span><span></span></div>
             ${h.satirlar.map((s) => html`<${KalemSatiri} key=${s.kod} s=${s} karsi=${karsi[s.kod]} toptanGor=${toptanGor} limit=${limit} ek=${kilitli(s) ? 0 : ekOzelsiz} kampanyaAdlari=${kmpKod[s.kod]} cek=${cekKod[s.kod]}
@@ -1423,7 +1423,7 @@ function UrunDetay({ u, toptanGor, tabanGor, kapat }) {
         <div style="display:flex;gap:22px;margin-top:14px;flex-wrap:wrap">
           <div><small class="soluk">${u.kategori === 'Set' ? 'Liste fiyatı toplamı' : 'Perakende'}</small><div style="font-size:22px;font-weight:800">${tl(u.perakende)}</div></div>
           ${tabanGor && u.ozel ? html`<div><small class="soluk">${ozelFiyatAd(u.ozel.liste)}</small><div style="font-size:22px;font-weight:700;color:var(--teal-700)">${tl(u.ozel.fiyat)}</div>
-              <small class="soluk">${toptanGor && u.toptan > 0 && Math.abs(u.toptan - u.ozel.fiyat) >= 1 ? `Dinamik listede toptan ${tl(u.toptan)} · ` : ''}Teklif fiyatı bundan iskontoyla kurulur; ${kampanyaDisi(u.ozel.liste) ? 'başka kampanyaya girmez' : 'ikili kampanyalara girer'}</small></div>
+              <small class="soluk">${toptanGor && u.toptan > 0 && Math.abs(u.toptan - u.ozel.fiyat) >= 1 ? `Dinamik listede toptan ${tl(u.toptan)} · ` : ''}Teklif fiyatı bu fiyattan kurulur, iskonto girilmez; ${kampanyaDisi(u.ozel.liste) ? 'başka kampanyaya girmez' : u.kategori === 'Kahve Makinesi' ? 'kahve makinesi kampanyasına girmez' : 'ikili kampanyalara girer'}</small></div>
             ${u.ozel.web ? html`<div><small class="soluk">Web'de en ucuz</small><div style="font-size:22px;font-weight:700">${tl(u.ozel.web)}</div><small class="soluk">Kampanya listesindeki web fiyatı</small></div>` : null}`
           : tabanGor ? (() => { const tp = urunMaliyet(u); return html`<div><small class="soluk">Net toptan</small><div style="font-size:22px;font-weight:700;color:var(${tp.toptanTahmini ? '--amber' : '--teal-700'})">${tp.toptanTahmini ? '~' : ''}${tl(tp.maliyet)}</div>${tp.toptanTahmini ? html`<small class="toptan-yok">${tp.toptanNeden || 'Toptan fiyatı yok'} · perakende × ${yuzde(toptanOrani())}</small>` : html`<small class="soluk">${toptanGor && tp.toptan ? `Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik` : 'Teklif fiyatı bundan iskontoyla kurulur'}</small>`}</div>`; })() : null}
           ${u.setAvantaj ? html`<div><small class="soluk">Set avantajı</small><div style="font-size:22px;font-weight:700;color:var(--green)">${tl(u.setAvantaj)}</div></div>` : null}
@@ -1484,7 +1484,7 @@ function Urunler({ k, yukleAc }) {
     ${toptanGor && toptansiz.length ? html`<div class="serit amber"><${Ikon} ad="uyari" /><div><b>${toptansiz.length} üründe toptan fiyatı yok</b><small>Dinamik listede "satışa kapalı" ya da "phase-out" yazan ürünler. Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve raporda "toptan yok" uyarısı çıkar. Oranı Yönetim'den değiştirebilirsiniz.</small>
       <div class="eylem"><button class="btn btn-mini" onClick=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')}>${kat === 'toptansiz' ? 'Bütün ürünleri göster' : 'Bu ürünleri göster'}</button></div></div></div>` : null}
     ${ozelSay.dinamik || ozelSay.kampanya || ozelSay.ex ? html`<div class="serit ozel"><${Ikon} ad="etiket" /><div><b>${ozelAy ? tarih(ozelAy + '-01T12:00:00', { month: 'long' }) + ' ' : ''}özel fiyat listeleri: ${[ozelSay.dinamik ? `${ozelSay.dinamik} özel fiyatlı ürün (mağaza fiyatı)` : '', ozelSay.kampanya ? `${ozelSay.kampanya} kampanyalı ürün (kahve, süpürge)` : '', ozelSay.ex ? `${ozelSay.ex} EX stok ürünü` : ''].filter(Boolean).join(', ')}</b>
-      <small>Bu ürünlerde teklif fiyatı listedeki fiyattan iskontoyla kurulur (özel fiyat, kampanyalı fiyat, EX fiyatı). Özel fiyatlı ürünler ikili kampanyalara girer; kampanyalı ve EX ürünler başka kampanyaya girmez, kampanya eşiğine sayılmaz. EX ürünleri "-EX" koduyla ayrı satırdır; stok ve teşhir notu yalnız burada ve teklif ekranında görünür, müşteriye gitmez.</small>
+      <small>Bu ürünlerde teklif fiyatı listedeki fiyattan kurulur, iskonto girilmez (özel fiyat, kampanyalı fiyat, EX fiyatı). Özel fiyatlı ürünler ikili kampanyalara girer, kahve makinesi kampanyasına girmez; kampanyalı ve EX ürünler başka kampanyaya girmez, kampanya eşiğine sayılmaz. EX ürünleri "-EX" koduyla ayrı satırdır; stok ve teşhir notu yalnız burada ve teklif ekranında görünür, müşteriye gitmez.</small>
       <div class="eylem">${ozelSay.dinamik ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:dinamik' ? null : 'ozel:dinamik')}>${kat === 'ozel:dinamik' ? 'Bütün ürünler' : 'Özel fiyatlıları göster'}</button>` : null}
         ${ozelSay.kampanya ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:kampanya' ? null : 'ozel:kampanya')}>${kat === 'ozel:kampanya' ? 'Bütün ürünler' : 'Kampanyalıları göster'}</button>` : null}
         ${ozelSay.ex ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:ex' ? null : 'ozel:ex')}>${kat === 'ozel:ex' ? 'Bütün ürünler' : 'EX stoğu göster'}</button>` : null}</div></div></div>` : null}
