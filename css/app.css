@@ -365,6 +365,12 @@ p { margin: 0; }
 .isk.kucuk { height: 32px; }
 .isk.kucuk input { width: 40px; font-size: 13.5px; }
 .isk-etiket { display: block; font-size: 11px; color: var(--faint); font-weight: 600; margin-bottom: 3px; }
+/* özel fiyatlı satır: iskonto kilitli (v28) */
+.isk-kilit { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 7px; border: 1px dashed #C9D4D4; border-radius: 9px; background: #F5F8F8; color: var(--muted); line-height: 1.15; white-space: nowrap; }
+.isk-kilit > span { display: flex; flex-direction: column; }
+.isk-kilit b { font-size: 12.5px; color: var(--ink); font-weight: 700; }
+.isk-kilit small { font-size: 10.5px; color: var(--faint); font-weight: 600; }
+.toplu-isk .isk-yok { display: inline-flex; align-items: center; gap: 6px; }
 
 .secenek-panel {
   position: absolute; left: 0; top: 32px; z-index: 25; width: min(420px, 86vw); background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh-lg);
@@ -1003,6 +1009,7 @@ small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar 
 .elle-not { display: block; margin-top: -4px; font-size: 12px; color: var(--teal-700); }
 .elle-not.hata { color: var(--red); font-weight: 600; }
 .elle-not.amber { color: var(--amber); font-weight: 600; }
+.elle-not.ozel-not { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; color: var(--muted); font-weight: 600; }
 .odeme-secim b { display: flex; align-items: center; gap: 8px; }
 .secim.secili { border-color: var(--teal); background: var(--teal-50); }
 /* kartla ödeme: tek çekim ya da taksit sayısı (4 Ara 2026) */

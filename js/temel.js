@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=27';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=27';
+import { DEMO_KATALOG } from './katalog.js?v=28';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=28';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -186,8 +186,17 @@ export function kampanyaPayi(teklif, kod, adim) {
   }
   return pay / kalem.adet;
 }
+// Toplamdan indirim (ek iskonto, elle toplam) özel fiyatlı satıra yansımaz (Şeref, 5 Ara 2026: "Totale uygulanan iskonto özel
+// fiyata yansımaması lazım"; v28). Toplam her yerde ekIskonto ile hesaplanır (müşteri sayfası da): bu tekliflerde ekIskonto, özel
+// fiyatlılar hariç tutardan verilen indirimin bütün ara toplama oranıdır; satırlara düşen yüzde ekOzelsiz'dir (özel fiyatlı satıra 0).
+// ekOzelsiz yazılı olmayan (eski ya da özel fiyatlı ürünü olmayan) teklifte ek iskonto her satıra aynı oranda düşer.
+export const satirEki = (t, x) => (t && t.ekOzelsiz != null ? (x && x.liste ? 0 : t.ekOzelsiz) : (t && t.ekIskonto) || 0);
+// toplamdan indirimin tabanı: ara toplamdan (kampanyalar düşülmüş) özel fiyatlı satırlar, kendi kampanya paylarıyla çıkarılır
+// (net toptan teklifi: satırda fiyat ve hakedisPay hazır, fiyatla)
+export const ozelsizTaban = (kalemler, kampanyali, adim) =>
+  Math.max(0, kampanyali - kalemler.reduce((a, x) => a + (x.liste ? (birimNet(x, adim) - (x.hakedisPay || 0)) * x.adet : 0), 0));
 // satırın kampanya ve ek iskonto dahil birim fiyatı (şubeler arası karşılaştırma için)
-export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - kampanyaPayi(teklif, kalem.kod, adim)) * (1 - (teklif.ekIskonto || 0) / 100);
+export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - kampanyaPayi(teklif, kalem.kod, adim)) * (1 - satirEki(teklif, kalem) / 100);
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
 
 // ---------- depolama: Supabase ortak veritabanı ----------
@@ -315,7 +324,8 @@ async function ozelCek() {
 }
 // Kampanyalı ürün kendi koduyla kalır, teklif fiyatı kampanyalı fiyattan kurulur (katalogda pasifse açılır). EX listesindeki ürün
 // ayrı bir üründür ("<kod>-EX"): ad, görsel ve özellikler asıl üründen, fiyat, liste fiyatı ve stok EX listesinden.
-// Kampanyalı ve EX ürün başka kampanyaya (hak ediş, hediye, çek) girmez, kampanya eşiğine sayılmaz (kampanyaHesapla).
+// Kampanyalı ve EX ürün başka kampanyaya (hak ediş, hediye, çek) girmez, kampanya eşiğine sayılmaz (kampanyaHesapla); kahve makinesi
+// kampanyası istisna (yuvası ozelDahil). Özel fiyatlı satırın iskontosu kilitlidir, toplamdan indirim ona yansımaz (v28, satirEki).
 // Dinamik listedeki özel fiyat (liste 'dinamik', "Özel fiyat"; Şeref, 4 Ara 2026: "dinamikte alt kısımda özel fiyatı olan bu özel
 // fiyattan çıksın"): ürün kendi koduyla kalır, teklif fiyatı bu fiyattan kurulur (toptanı listeden kalkmış ürün de, ör. KG86PAXB0N),
 // ama ikili kampanyalara, eşiğe ve çeke girer: Şeref'in set fiyatları özel fiyatlar − hak ediştir (9 kg çamaşır + kurutma seti: iki özel fiyat − 8.000 hak ediş).
@@ -696,9 +706,10 @@ export function kodUyar(kod, desenler) {
     return d.endsWith('*') ? k.startsWith(d.slice(0, -1)) : k === d;
   });
 }
-// kampanyalı fiyat ve EX stok başka kampanyaya girmez; dinamik listedeki özel fiyatlı ürün girer
+// kampanyalı fiyat ve EX stok başka kampanyaya girmez; dinamik listedeki özel fiyatlı ürün girer. ozelDahil yuvası kampanyalı ve EX
+// ürünü de alır (kahve makinesi kampanyası: Şeref, 5 Ara 2026)
 export function slotUyar(slot, u) {
-  if (!u || u.kategori === 'Set' || (u.ozel && kampanyaDisi(u.ozel.liste))) return false;
+  if (!u || u.kategori === 'Set' || (u.ozel && kampanyaDisi(u.ozel.liste) && !slot.ozelDahil)) return false;
   if ((slot.kategoriler || []).length && !slot.kategoriler.includes(u.kategori)) return false;
   if ((slot.haric || []).length && kodUyar(u.kod, slot.haric)) return false;
   const kodlu = (slot.kodlar || []).length;
@@ -727,8 +738,8 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   const birimler = [];
   kalemler.forEach((x) => {
     const u0 = urunBul(x.kod) || { kod: x.kod, kategori: x.kategori, seri: '' };
-    // kampanyaya uygunluk satırdan: kampanyalı ve EX satırı girmez; net toptanla ya da dinamik özel fiyatla fiyatlanmış satır (ürün
-    // sonradan kampanyalı listeye girmiş olsa da) girer
+    // kampanyaya uygunluk satırdan: kampanyalı ve EX satırı girmez (ozelDahil yuvası hariç); net toptanla ya da dinamik özel fiyatla
+    // fiyatlanmış satır (ürün sonradan kampanyalı listeye girmiş olsa da) girer
     const u = kampanyaDisi(x.liste) ? { ...u0, ozel: { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0;
     for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
   });
@@ -793,8 +804,8 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
       const sl = k.slotlar[eksik[0]];
       // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
       const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
-      // sepetteki özel fiyatlı ürün (ör. kampanyalı kahve makinesi) bu yuvaya girmez: öneride nedeni yazılır
-      const ozelEngel = [...new Set(birimler.filter((b) => b.u.ozel && (sl.kategoriler || []).includes(b.u.kategori)).map((b) => b.kod))];
+      // sepetteki kampanyalı ya da EX ürün bu yuvaya girmez: öneride nedeni yazılır (ozelDahil yuvası onları da alır)
+      const ozelEngel = sl.ozelDahil ? [] : [...new Set(birimler.filter((b) => b.u.ozel && (sl.kategoriler || []).includes(b.u.kategori)).map((b) => b.kod))];
       oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.hediyeKod || null, slot: sl, degisim, ozelEngel });
     }
   }
@@ -825,7 +836,6 @@ const GIRIS_DAVLUMBAZ = ['LC64PCC20T', 'LC64PCC50T', 'LC64PCC60T'];
 const SECILI_FIRIN = ['HB012FBH1T', 'HB012FBB1T', 'HB012FBW1T', 'HB514FBR1T']; // HB514FBR1T: phase out iQ300
 const DAVLUMBAZ_HEDIYE_FIRIN = ['HB557JEB6T', 'HB734G1B1', 'HB776G1B1', 'HB778G3B1', 'HR776G3B1', 'HS736G1B2', 'VB558C0S0', 'CM724G1B1', 'HJ852GYB0T', 'HJ852GYN0T', 'HJ852GYW0T', 'HU736AEN0T', 'HU736AEA0T', 'HU736AEV0T', 'HU736AEG0T', 'HR232GEB3', 'HU717ABN0T', 'HU717ABA0T', 'HU717ABV0T', 'CD714GXB1'];
 const CAMASIR_11KG = ['WG64B2A0TR', 'WG64B2AXTR', 'WG64B3A0TR', 'WG64B3AXTR', 'WG64K2Y0TR', 'WG64K2Z0TR', 'WG64K2ZRTR'];
-const FAEM = ['TE651209RW', 'TE655203RW', 'TE657319RW', 'TP516RX3', 'TP517R03', 'TP551E19', 'TP553E05', 'TP601E01', 'TP605EM3', 'TP607ET5', 'TP713R19', 'TP723E19', 'TQ713R03', 'TQ723E03', 'TQ905R03', 'TQ925E03', 'TQ927EZ3'];
 const BEYAZ_ANKASTRE = ['Buzdolabı', 'Çamaşır Makinesi', 'Kurutmalı Çamaşır Makinesi', 'Bulaşık Makinesi', 'Kurutma Makinesi', 'Derin Dondurucu',
   'Ankastre Fırın', 'Ocak', 'Davlumbaz', 'Mikrodalga', 'Ankastre Bulaşık Makinesi', 'Ankastre Soğutucu', 'Sıcak Tutma Çekmecesi', 'Set'];
 const GIRIS_NOTU = 'Giriş setlerde (HB011* ve giriş segment muadili fırınlar, EB6C5PK80O, EB6C5PB82O ocak, LC64PCC20T, LC64PCC50T, LC64PCC60T davlumbaz) geçerli değil.';
@@ -859,9 +869,11 @@ export function varsayilanKampanyalar() {
     },
     {
       ...aralik, id: 'kmp-2612-faem', ad: '150.000 TL ve üzeri beyaz eşya alana kahve makinesinde 14.995 TL indirim', musteriAd: 'Kahve makinesi kampanyası', kampanya: 14995, hakedis: 15000,
-      slotlar: [yuva('Tam otomatik kahve makinesi', ['Kahve Makinesi'], FAEM)],
+      // Şeref, 5 Ara 2026: "Perakende fiyatı olan tüm kahve makineleri 15.000₺ indirime giriyor": Aralık Bundle sayfasındaki 17 model
+      // değil bütün kahve makineleri (hepsi tam otomatik); kampanyalı fiyatlı kahve makinesi de girer (ozelDahil)
+      slotlar: [{ ...yuva('Kahve makinesi', ['Kahve Makinesi']), ozelDahil: true }],
       esik: { tutar: 150000, kategoriler: BEYAZ_ANKASTRE },
-      not: "150.000 TL ve üzeri beyaz eşya alımında (buzdolabı, çamaşır, bulaşık, kurutma, derin dondurucu ve ankastre ürünler) TP551E19 tam otomatik kahve makinesi %50 (14.995 TL) indirimli; diğer tam otomatik kahve makinelerinde aynı tutarda indirim. KDV dahil 15.000 TL fiyat farkı hak edişi ödenir. Kahve makineleri için 7 Ocak'a kadar montaj şartı var. Sistem 150.000 TL'yi satır iskontolarından sonraki tutarla hesaplar ve teklif başına bir kahve makinesine uygular.",
+      not: "150.000 TL ve üzeri beyaz eşya alımında (buzdolabı, çamaşır, bulaşık, kurutma, derin dondurucu ve ankastre ürünler) TP551E19 tam otomatik kahve makinesi %50 (14.995 TL) indirimli; diğer tam otomatik kahve makinelerinde aynı tutarda indirim. Perakende fiyatı olan bütün kahve makinelerine uygulanır, kampanyalı fiyatlılar dahil: kahve makinesi kendi fiyatıyla (kampanyalıysa kampanyalı fiyatla) kalır, hak ediş toplamdan düşülür. KDV dahil 15.000 TL fiyat farkı hak edişi ödenir. Kahve makineleri için 7 Ocak'a kadar montaj şartı var. Sistem 150.000 TL'yi satır iskontolarından sonraki tutarla hesaplar ve teklif başına bir kahve makinesine uygular.",
     },
   ];
 }
