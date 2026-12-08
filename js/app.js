@@ -9,12 +9,12 @@ import {
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar,
-} from './temel.js?v=31';
-import { TAKSIT } from './taksit.js?v=31';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=31';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=31';
-import { ListeYukle, sablonIndir } from './yukle.js?v=31';
-import { Raporlar } from './rapor.js?v=31';
+} from './temel.js?v=32';
+import { TAKSIT } from './taksit.js?v=32';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=32';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=32';
+import { ListeYukle, sablonIndir } from './yukle.js?v=32';
+import { Raporlar } from './rapor.js?v=32';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -305,6 +305,8 @@ function Ozet({ k }) {
   const son = kendi.filter((t) => t.durum !== 'taslak' && new Date(t.olusturma).getTime() >= otuz);
   const toplam = son.reduce((a, t) => a + tutar(t, adim), 0);
   const onay = son.filter((t) => t.durum === 'onaylandi');
+  // onaylanan tekliflerin teklifteki tutarları (Şeref, 8 Ara 2026: "onaylanan tekliflerin toplam tutarını görmek istiyor"); kutu rapora gider
+  const onayTutar = onay.reduce((a, t) => a + tutar(t, adim), 0);
   const acik = son.filter((t) => ['gonderildi', 'goruldu'].includes(gercekDurum(t)));
   const cakisma = tum.filter((t) => t.cakisma && t.cakisma.var && t.cakisma.durum === 'acik');
   const onayBek = tum.filter((t) => gercekDurum(t) === 'onay-bekliyor');
@@ -327,8 +329,8 @@ function Ozet({ k }) {
     <div class="kpi-izgara">
       <div class="kart kpi"><small><${Ikon} ad="liste" boyut=${15} />${yonetici ? 'Son 30 gün teklif' : 'Son 30 gün teklifleriniz'}</small><b>${son.length}</b><span>${acik.length} teklif müşteride açık</span></div>
       <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />${yonetici ? 'Teklif tutarı' : 'Teklif tutarınız'}</small><b>${tl(toplam)}</b><span>son 30 gün, KDV dahil</span></div>
-      <div class="kart kpi"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan' : 'Onaylanan teklifleriniz'}</small><b>${onay.length}</b><span>${tl(onay.reduce((a, t) => a + satisTutari(t, tutar(t, adim)), 0))} · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></div>
-      <div class=${'kart kpi' + (cakisma.length ? ' uyari' : '')}><small><${Ikon} ad="uyari" boyut=${15} />Açık çakışma</small><b>${cakisma.length}</b><span>aynı müşteriye farklı fiyat</span></div>
+      <a class="kart kpi tikla" href="#/raporlar" title="Raporda onaylanan teklifler ve satışlar"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan teklifler' : 'Onaylanan teklifleriniz'}<${Ikon} ad="sag" boyut=${15} sinif="kpi-git" /></small><b>${tl(onayTutar)}</b><span>${onay.length} teklif · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></a>
+      <a class=${'kart kpi tikla' + (cakisma.length ? ' uyari' : '')} href="#/cakismalar" title="Çakışan teklifleri yan yana karşılaştır"><small><${Ikon} ad="uyari" boyut=${15} />Açık çakışma<${Ikon} ad="sag" boyut=${15} sinif="kpi-git" /></small><b>${cakisma.length}</b><span>aynı müşteriye farklı fiyat${cakisma.length ? ' · karşılaştır' : ''}</span></a>
     </div>
     <div class="ozet-izgara">
       <div>
@@ -356,8 +358,9 @@ function Ozet({ k }) {
           ${cakisma.map((t) => {
             const ilk = db.teklifler.find((x) => x.id === (t.cakisma.ilgili || [])[0]);
             const fark = ilk ? tutar(t, adim) - tutar(ilk, adim) : 0;
-            return html`<a class="dikkat-satir" href=${'#/teklif/' + t.id}><span class="ikon-kutu turuncu"><${Ikon} ad="uyari" boyut=${17} /></span>
-              <div><b>${t.no} · ${musteriYazi(t, k)} — farklı fiyat</b><small>${t.sube}, ${ilk ? `${ilk.sube} şubesinin ${ilk.no} teklifinden ${tl(Math.abs(fark))} ${fark < 0 ? 'düşük' : 'yüksek'}` : 'önceki teklifle farklı'}</small></div><${Ikon} ad="sag" boyut=${16} /></a>`;
+            const ku = kullaniciBul(db, t.kullaniciId);
+            return html`<a class="dikkat-satir" href=${'#/cakismalar?t=' + t.id} title="Çakışan teklifleri karşılaştır"><span class="ikon-kutu turuncu"><${Ikon} ad="uyari" boyut=${17} /></span>
+              <div><b>${t.no} · ${musteriYazi(t, k)} — farklı fiyat</b><small>${t.sube}${ku ? ` (${ku.ad})` : ''}, ${ilk ? `${ilk.sube} şubesinin ${ilk.no} teklifinden ${tl(Math.abs(fark))} ${fark < 0 ? 'düşük' : 'yüksek'}` : 'önceki teklifle farklı'}</small></div><${Ikon} ad="sag" boyut=${16} /></a>`;
           })}
           ${!cakisma.length && !onayBek.length && !odemeBek.length ? html`<div class="bos-kucuk">Bekleyen onay, ödeme ya da çakışma yok.</div>` : null}
         </section>
@@ -1016,6 +1019,8 @@ function TeklifDetay({ k, id, yeni }) {
   const ekOzel = maliyetli && t.kalemler.some((x) => x.liste && !x.set);
   const ekHaric = t.ekOzelsiz != null ? `, ${ekSet && ekOzel ? 'özel ve set fiyatlı' : ekSet ? 'set fiyatlı' : 'özel fiyatlı'} ürünler hariç` : '';
   const ilgili = ((t.cakisma && t.cakisma.ilgili) || []).map((i) => db.teklifler.find((x) => x.id === i)).filter(Boolean);
+  // bu teklifi "önceki teklif" gösterip farklı fiyat veren (çakışma işaretli) başka şube teklifleri
+  const cakisanlar = db.teklifler.filter((x) => x.id !== t.id && x.cakisma && x.cakisma.var && (x.cakisma.ilgili || []).includes(t.id));
   // teklifi yalnız yönetici siler: müşteri kaydı ve teklif toptanı veritabanında kendiliğinden silinir, müşteri linki açılmaz
   const sil = () => {
     degistir((d) => { d.teklifler = d.teklifler.filter((x) => x.id !== t.id); });
@@ -1201,8 +1206,14 @@ function TeklifDetay({ k, id, yeni }) {
       <b>${t.cakisma.durum === 'acik' ? 'Çakışma: aynı müşteriye farklı fiyat' : 'Çakışma kapatıldı'}</b>
       <small>Gerekçe: ${t.cakisma.gerekce}${t.cakisma.not ? ` · Yönetici notu: ${t.cakisma.not}` : ''}</small>
       ${ilgili.map((x) => html`<small>Önceki: <a href=${'#/teklif/' + x.id} style="text-decoration:underline"><b style="display:inline">${x.no}</b></a> · ${x.sube} · ${tl(tutar(x, adim))} (${iskontoOzeti(x)}) · ${once(x.olusturma)}</small>`)}
-      ${yon && t.cakisma.durum === 'acik' ? html`<textarea placeholder="Not (isteğe bağlı): ör. Göztepe fiyatı geçerli, Karşıyaka'ya bilgi verildi" value=${not} onInput=${(e) => setNot(e.target.value)}></textarea>
-        <div class="eylem"><button class="btn btn-koyu" onClick=${() => guncelle((x) => { x.cakisma.durum = 'kapandi'; x.cakisma.not = not.trim(); }, `Çakışma kapatıldı${not.trim() ? ': ' + not.trim() : ''}`)}>Çakışmayı kapat</button></div>` : null}
+      ${yon && t.cakisma.durum === 'acik' ? html`<textarea placeholder="Not (isteğe bağlı): ör. Göztepe fiyatı geçerli, Karşıyaka'ya bilgi verildi" value=${not} onInput=${(e) => setNot(e.target.value)}></textarea>` : null}
+      <div class="eylem"><a class="btn" href=${'#/cakismalar?t=' + t.id}><${Ikon} ad="tablo" boyut=${15} />Yan yana karşılaştır</a>
+        ${yon && t.cakisma.durum === 'acik' ? html`<button class="btn btn-koyu" onClick=${() => guncelle((x) => { x.cakisma.durum = 'kapandi'; x.cakisma.not = not.trim(); }, `Çakışma kapatıldı${not.trim() ? ': ' + not.trim() : ''}`)}>Çakışmayı kapat</button>` : null}</div>
+    </div></div>` : null}
+    ${cakisanlar.length ? html`<div class=${'serit ' + (cakisanlar.some((x) => x.cakisma.durum === 'acik') ? 'turuncu' : 'gri')}><${Ikon} ad="uyari" /><div>
+      <b>Bu müşteriye başka şube farklı fiyat verdi</b>
+      ${cakisanlar.map((x) => { const xu = kullaniciBul(db, x.kullaniciId); return html`<small><a href=${'#/teklif/' + x.id} style="text-decoration:underline"><b style="display:inline">${x.no}</b></a> · ${x.sube}${xu ? ' · ' + xu.ad : ''} · ${tl(tutar(x, adim))} (${iskontoOzeti(x)}) · ${once(x.olusturma)} · ${x.cakisma.durum === 'acik' ? 'çakışma açık' : 'çakışma kapatıldı'}</small>`; })}
+      <div class="eylem"><a class="btn" href=${'#/cakismalar?t=' + (cakisanlar.find((x) => x.cakisma.durum === 'acik') || cakisanlar[0]).id}><${Ikon} ad="tablo" boyut=${15} />Yan yana karşılaştır</a></div>
     </div></div>` : null}
 
     ${kilitli ? html`<div class="serit kirmizi"><${Ikon} ad="kilit" /><div><b>Otomatik red: fiyat listesi değişti</b>
@@ -1379,9 +1390,130 @@ function Teklifler({ k }) {
           <td><${Sube} ad=${t.sube} /><small>${ku ? ku.ad : ''}</small></td>
           <td class="gizle-mobil">${t.kalemler.slice(0, 3).map((x) => html`<span class="kod-mini">${x.kod}</span>`)}${t.kalemler.length > 3 ? html`<span class="kod-mini">+${t.kalemler.length - 3}</span>` : null}</td>
           <td class="sag"><b>${tl(tutar(t, adim))}</b><small>${iskontoOzeti(t)}</small></td>
-          <td><${Durum} t=${t} />${t.durum === 'onaylandi' && (t.odeme || odemeBekliyor(t)) ? html`<small class=${t.odeme ? '' : 'amber'}>${t.odeme ? odemeYazi(t) : 'ödeme girilmedi'}</small>` : null}</td></tr>`; })}</tbody></table></div>`
+          <td><${Durum} t=${t} />${t.durum === 'onaylandi' && (t.odeme || odemeBekliyor(t)) ? html`<small class=${t.odeme ? '' : 'amber'}>${t.odeme ? odemeYazi(t) : 'ödeme girilmedi'}</small>` : null}</td></tr>`; })}</tbody>
+        ${yoneticiMi(k) ? html`<tfoot><tr><td colspan="3"><b>${F[filtre][0]}</b> · ${liste.length} teklif${filtre === 'onaylandi' ? ' · teklifteki tutarlar' : ''}</td><td class="gizle-mobil"></td>
+          <td class="sag"><b>${tl(liste.reduce((a, t) => a + tutar(t, adim), 0))}</b><small>toplam</small></td><td></td></tr></tfoot>` : null}</table></div>`
         : html`<${Bos} ikon="liste" baslik="Teklif yok" metin="Filtreye uyan teklif bulunamadı." />`}
     </section>
+  </div>`;
+}
+
+// ---------- çakışmalar ----------
+// Şeref, 8 Ara 2026: "çakışmalara basınca hangilerinin çakıştığını karşılaştırma olarak gösterelim; o tekliflerin kime ait olduğunu
+// da bu ekranda hızlıca görmek istiyor". Çakışma: gerekçe yazılarak kaydedilen teklif (t.cakisma.ilgili = farklı fiyatlı önceki
+// teklifler). Teklifler eskiden yeniye yan yana: şube, hazırlayan, durum, tutar; altta ürün ürün adet fiyatı ve fark.
+const kisiAltYazi = (u) => `${u.unvan && u.unvan !== 'Mağaza' ? u.unvan + ' · ' : ''}${u.sube} şubesi`;
+function CakismaKarti({ t, k, db, odak }) {
+  const adim = db.ayarlar.yuvarlama;
+  const yon = yoneticiMi(k);
+  const [not, setNot] = useState('');
+  const ilgili = (t.cakisma.ilgili || []).map((id) => db.teklifler.find((x) => x.id === id) || { id, yok: true });
+  // görme yetkisi olmayan (başka şubenin, "bütün şubeleri görsün" kapalı) önceki teklif yalnız numarasıyla
+  const gorulmeyen = ilgili.filter((x) => x.yok);
+  const ts = [...ilgili.filter((x) => !x.yok).sort((a, b) => new Date(a.olusturma) - new Date(b.olusturma)), t];
+  const tablo = karsilastirmaTablosu(ts, adim);
+  const toplamlar = ts.map((x) => tutar(x, adim));
+  const ikili = ts.length === 2;
+  // fark: iki teklifte çakışan teklif − önceki teklif (adet fiyatı); daha çok teklifte en yüksek − en düşük
+  const satirFark = (r) => {
+    if (ikili) return r.hucre[0] != null && r.hucre[1] != null ? r.hucre[1] - r.hucre[0] : null;
+    return r.hucre.filter((v) => v != null).length > 1 ? r.max - r.min : null;
+  };
+  const adetBul = (x, kod) => (x.kalemler.find((y) => y.kod === kod) || {}).adet || 0;
+  // ortak ürünlerde çakışan teklifin önceki tekliften farkı: adet fiyatı farkı × çakışan teklifteki adet
+  const ortak = ikili ? tablo.filter((r) => r.hucre[0] != null && r.hucre[1] != null) : [];
+  const ortakFark = ortak.reduce((a, r) => a + (r.hucre[1] - r.hucre[0]) * (adetBul(t, r.kod) || 1), 0);
+  const acik = t.cakisma.durum === 'acik';
+  const ku = kullaniciBul(db, t.kullaniciId);
+  const kapanis = [...(t.gecmis || [])].reverse().find((g) => /^Çakışma kapatıldı/.test(g.olay));
+  // müşteri: kullanıcının görebildiği ilk teklifteki ad (yönetici hepsini görür; şube kendi müşterisini)
+  const mGor = ts.find((x) => !musteriGizli(x, k));
+  const urunAdi = (kod) => { const u = urunGorunum(kod); if (u) return u.ad; const x = ts.map((y) => y.kalemler.find((z) => z.kod === kod)).find(Boolean); return x ? x.ad : ''; };
+  const kapat = () => {
+    degistir((d) => {
+      const x = d.teklifler.find((y) => y.id === t.id);
+      if (!x || !x.cakisma) return;
+      x.cakisma.durum = 'kapandi';
+      x.cakisma.not = not.trim();
+      x.gecmis.push({ t: new Date().toISOString(), olay: `Çakışma kapatıldı${not.trim() ? ': ' + not.trim() : ''}`, kim: k.ad });
+    });
+    toast(t.no + ' çakışması kapatıldı');
+  };
+  const once0 = ts[0];
+  // yalnız bir teklifte olan ürün sayısı (toplam farkının bir kısmı ürün farkından gelir)
+  const tekTaraf = ikili ? tablo.length - ortak.length : 0;
+  const toplamFark = ikili ? Math.abs(toplamlar[1] - toplamlar[0]) : 0;
+  const ozet = ikili && ortak.length
+    ? html`<b>${t.sube}${ku ? ` (${ku.ad})` : ''}</b>, ${once0.sube} şubesinin ${once0.no} teklifinden ortak ${ortak.length} üründe ${Math.abs(ortakFark) < 1
+      ? 'aynı fiyatı verdi.' : html`<b class=${ortakFark < 0 ? 'kirmizi' : 'amber'}>${tl(Math.abs(ortakFark))} ${ortakFark < 0 ? 'daha düşük' : 'daha yüksek'}</b> fiyat verdi.`}${toplamFark >= 1
+      ? ` Teklif toplamları arasında ${tl(toplamFark)} fark var${tekTaraf ? `; ${tekTaraf} ürün yalnız bir teklifte` : ''}.` : ''}`
+    : html`<b>${t.sube}${ku ? ` (${ku.ad})` : ''}</b>, bu müşteriye daha önce verilen ${ts.length - 1 + gorulmeyen.length} tekliften farklı fiyat verdi.`;
+  return html`<section class=${'kart ck-kart' + (odak ? ' odak' : '')} id=${'ck-' + t.id}>
+    <div class="kart-bas">
+      <div class="ck-musteri"><span class=${'ikon-kutu ' + (acik ? 'turuncu' : 'gri')}><${Ikon} ad="uyari" boyut=${17} /></span>
+        <div>${mGor ? html`<b>${mGor.musteri.ad}</b><small>${telGoster(mGor.musteri.tel)} · ${ts.length + gorulmeyen.length} teklif</small>`
+          : html`<b class="gizli-musteri"><${Ikon} ad="kilit" boyut=${12} />Gizli müşteri</b><small>başka şubenin müşterisi</small>`}</div></div>
+      <div class="ck-sag">${acik ? html`<span class="rozet rozet-turuncu">Açık çakışma</span>` : html`<span class="rozet rozet-gri">Kapatıldı</span>`}<small>${once(t.olusturma)}</small></div>
+    </div>
+    <p class="ck-ozet">${ozet}</p>
+    <div class="ck-kolonlar" style=${`grid-template-columns:repeat(${ts.length + gorulmeyen.length}, minmax(0, 1fr))`}>
+      ${gorulmeyen.map((x) => html`<div class="ck-kolon yetkisiz" key=${x.id}><div class="ck-etiket">Önceki teklif</div>
+        <div class="ck-teklif-bas"><${Ikon} ad="kilit" boyut=${14} /><b>${x.id}</b></div>
+        <small>Başka şubenin teklifi; görme yetkiniz yok. Yönetici bütün teklifleri görür.</small></div>`)}
+      ${ts.map((x, i) => {
+        const u = kullaniciBul(db, x.kullaniciId);
+        const son = x === t;
+        return html`<div class=${'ck-kolon' + (son ? ' cakisan' : '')} key=${x.id}>
+          <div class="ck-etiket">${son ? 'Çakışan teklif · gerekçeyle kaydedildi' : 'Önceki teklif'}</div>
+          <div class="ck-teklif-bas"><${Sube} ad=${x.sube} /><a class="t-no" href=${'#/teklif/' + x.id}>${x.no}</a><${Durum} t=${x} /></div>
+          <div class="ck-kisi"><${Avatar} k=${u || { ad: '?', sube: x.sube }} boyut=${36} />
+            <div><b>${u ? u.ad : 'Silinmiş kullanıcı'}</b><small>${u ? kisiAltYazi(u) : x.sube + ' şubesi'}</small>
+              ${yon && u && telNorm(u.tel).length === 10 ? html`<a href=${'tel:0' + telNorm(u.tel)}><${Ikon} ad="telefon" boyut=${13} />${telGoster(u.tel)}</a>` : null}</div></div>
+          <div class="ck-tutar-satir"><b>${tl(toplamlar[i])}</b><small>${iskontoOzeti(x)}</small></div>
+          <small class="ck-tarih">${tarih(x.olusturma, { day: 'numeric', month: 'long' })} ${saat(x.olusturma)} · ${x.kalemler.reduce((a, y) => a + y.adet, 0)} ürün</small>
+        </div>`;
+      })}
+    </div>
+    ${ts.length > 1 ? html`<div class="ck-karsilastir karsilastirma"><div class="tablo-kap"><table class="tablo kompakt">
+      <thead><tr><th>Ürün (adet fiyatı)</th>${ts.map((x) => html`<th class="sag">${x.no}<small>${x.sube}</small></th>`)}<th class="sag">${ikili ? 'Fark' : 'En yüksek − en düşük'}</th></tr></thead>
+      <tbody>${tablo.map((r) => {
+        const f = satirFark(r);
+        return html`<tr key=${r.kod}><td><b class="kod">${r.kod}</b><small>${urunAdi(r.kod)}</small></td>
+          ${r.hucre.map((v, i) => { const a = adetBul(ts[i], r.kod); return html`<td class=${'sag' + (r.farkli && v === r.min ? ' min' : '') + (r.farkli && v === r.max ? ' max' : '')}>${v == null ? html`<span class="soluk">yok</span>` : tl(v)}${a > 1 ? html`<small>${a} adet</small>` : null}</td>`; })}
+          <td class=${'sag' + (f != null && Math.abs(f) >= 1 ? (f < 0 && ikili ? ' kirmizi' : ' amber') : '')}><b>${f == null ? '—' : Math.abs(f) < 1 ? 'aynı' : `${ikili ? (f < 0 ? '−' : '+') : ''}${tl(Math.abs(f))}`}</b></td></tr>`;
+      })}
+        <tr class="ck-toplam"><td><b>Teklif toplamı</b></td>${toplamlar.map((v) => html`<td class="sag"><b>${tl(v)}</b></td>`)}
+          <td class="sag">${ikili && Math.abs(toplamlar[1] - toplamlar[0]) >= 1 ? html`<b class=${toplamlar[1] < toplamlar[0] ? 'kirmizi' : 'amber'}>${toplamlar[1] < toplamlar[0] ? '−' : '+'}${tl(Math.abs(toplamlar[1] - toplamlar[0]))}</b>` : '—'}</td></tr>
+      </tbody></table></div></div>
+    <p class="ck-ipucu">Adet fiyatları iskonto, kampanya ve ek indirim düşülmüş fiyattır. <b class="yesil">Yeşil</b> en düşük, <b class="turuncu-yazi">turuncu</b> en yüksek fiyat${ikili ? `; fark ${t.no} − ${once0.no}` : ''}.</p>` : null}
+    <div class="ck-gerekce"><${Ikon} ad="mesaj" boyut=${16} /><div><b>Gerekçe · ${ku ? ku.ad : t.sube}</b><p>${t.cakisma.gerekce || '—'}</p>
+      ${!acik ? html`<small>Kapatıldı${kapanis ? ` · ${kapanis.kim} · ${tarih(kapanis.t, { day: 'numeric', month: 'long' })}` : ''}${t.cakisma.not ? ` · Yönetici notu: ${t.cakisma.not}` : ''}</small>` : null}</div></div>
+    ${acik && yon ? html`<div class="ck-eylem"><textarea placeholder="Not (isteğe bağlı): ör. Alsancak fiyatı geçerli, Menderes'e bilgi verildi" value=${not} onInput=${(e) => setNot(e.target.value)}></textarea>
+      <button class="btn btn-koyu" onClick=${kapat}><${Ikon} ad="onay" boyut=${15} />Çakışmayı kapat</button></div>`
+      : acik ? html`<p class="ck-not">Çakışmayı yönetici fiyatlara bakıp kapatır.</p>` : html`<div class="ck-bosluk"></div>`}
+  </section>`;
+}
+function Cakismalar({ k, odak }) {
+  const db = useDb();
+  const tum = gorunurTeklifler(db, k).filter((t) => t.cakisma && t.cakisma.var).sort((a, b) => new Date(b.olusturma) - new Date(a.olusturma));
+  const acikMi = (t) => t.cakisma.durum === 'acik';
+  const odakT = odak ? tum.find((t) => t.id === odak) : null;
+  const [filtre, setFiltre] = useState(() => (odakT ? (acikMi(odakT) ? 'acik' : 'kapandi') : tum.some(acikMi) || !tum.length ? 'acik' : 'hepsi'));
+  useEffect(() => {
+    document.title = 'Çakışmalar · Siemens Alsancak';
+    if (odakT) setTimeout(() => { const el = document.getElementById('ck-' + odakT.id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+  }, []);
+  const F = { acik: ['Açık', acikMi], kapandi: ['Kapatılan', (t) => !acikMi(t)], hepsi: ['Tümü', () => true] };
+  const liste = tum.filter(F[filtre][1]);
+  return html`<div>
+    <div class="sayfa-bas"><div><a class="geri" href="#/ozet"><${Ikon} ad="sol" boyut=${16} />Özet</a><h1>Çakışmalar</h1>
+      <p>Aynı müşteriye farklı şubelerden verilen farklı fiyatlar, teklif teklif yan yana</p></div></div>
+    <div class="cip-sira ck-filtre">${Object.entries(F).map(([key, [ad, fn]]) => html`<button class=${'chip' + (filtre === key ? ' aktif' : '')} aria-pressed=${filtre === key} onClick=${() => setFiltre(key)}>${ad} <em>${tum.filter(fn).length}</em></button>`)}</div>
+    ${liste.length ? liste.map((t) => html`<${CakismaKarti} key=${t.id} t=${t} k=${k} db=${db} odak=${!!odakT && odakT.id === t.id} />`)
+      : html`<section class="kart" style="margin-bottom:18px"><${Bos} ikon="onay" baslik=${filtre === 'acik' ? 'Açık çakışma yok' : filtre === 'kapandi' ? 'Kapatılan çakışma yok' : 'Çakışma yok'}
+        metin=${filtre === 'acik' && tum.length ? 'Bütün çakışmalar kapatıldı; "Kapatılan"dan eskilerine bakabilirsiniz.' : 'Aynı müşteriye farklı şubeden farklı fiyat verilip gerekçeyle kaydedilen teklif burada görünür.'} /></section>`}
+    <div class="serit gri"><${Ikon} ad="bilgi" /><div><b>Çakışma nasıl oluşur</b>
+      <small>Bir şube, son ${db.ayarlar.cakismaGun} günde başka şubenin teklif verdiği müşteriye (aynı telefon) farklı fiyat yazınca sistem "fiyatları eşitle" uyarısı verir. Satış danışmanı fiyatı eşitlemeyip gerekçe yazarsa teklif çakışma işaretiyle kaydedilir. Yönetici iki teklifi burada karşılaştırıp not yazarak çakışmayı kapatır.</small></div></div>
   </div>`;
 }
 
@@ -1797,6 +1929,7 @@ function App() {
   else if (s === 'duzenle') { sayfa = html`<${TeklifFormu} k=${k} duzenleId=${r.parca[1]} key=${'duzenle-' + r.parca[1]} />`; aktif = 'teklifler'; }
   else if (s === 'teklif') { sayfa = html`<${TeklifDetay} k=${k} id=${r.parca[1]} yeni=${r.sorgu.has('yeni')} key=${r.parca[1]} />`; aktif = 'teklifler'; }
   else if (s === 'teklifler') sayfa = html`<${Teklifler} k=${k} key=${'tl-' + k.id} />`;
+  else if (s === 'cakismalar') { sayfa = html`<${Cakismalar} k=${k} odak=${r.sorgu.get('t')} key=${'ck-' + k.id + '-' + (r.sorgu.get('t') || '')} />`; aktif = 'ozet'; }
   else if (s === 'musteriler') sayfa = html`<${Musteriler} k=${k} key=${'ms-' + k.id} />`;
   else if (s === 'urunler') sayfa = html`<${Urunler} k=${k} yukleAc=${r.sorgu.has('yukle')} key=${'ur-' + k.id} />`;
   else if (s === 'kampanyalar') sayfa = html`<${Kampanyalar} k=${k} key=${'kmp-' + k.id} />`;
