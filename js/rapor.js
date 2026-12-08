@@ -4,8 +4,8 @@ import {
   SUBELER, tl, sayi, yuzde, tarih, teklifHesap, useDb, gorunurTeklifler, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul, urunGorunum, satisTarihi, satisMi, odemeBekliyor, odemeTuru, ODEME_TURLERI, satisTutari, NAKIT_YERLERI,
   odemeParcalari, parcaTuru, odemeTurleri, parcaYazi, odemeYazi,
-} from './temel.js?v=30';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, Durum, toast } from './ui.js?v=30';
+} from './temel.js?v=31';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, Durum, toast } from './ui.js?v=31';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -86,8 +86,9 @@ export function Raporlar({ k }) {
       const h = hesap.get(t.id);
       const r = al(anahtar(t));
       const st = satisTutari(t, h.genel);
-      r.satis++; r.tutar += st; r.liste += h.liste; r.gelir += h.genel + h.kampanya; r.kar += h.kar;
-      r.hakedis += h.kampanya; r.cek += t.cekToplam || 0; r.urun += t.kalemler.reduce((a, x) => a + x.adet, 0);
+      r.satis++; r.tutar += st; r.liste += h.liste; r.gelir += h.genel + h.siemens; r.kar += h.kar;
+      // hak ediş: Siemens'in ödediği kısım (set fiyatındaki mağaza indirimi hariç; h.siemens)
+      r.hakedis += h.siemens; r.cek += t.cekToplam || 0; r.urun += t.kalemler.reduce((a, x) => a + x.adet, 0);
       r.tahmini += t.kalemler.filter((x) => x.toptanTahmini).length;
       // ödeme parçaları: nakit ve kart satışı tek parça, parçalı satış birkaç parça. Tutarlar parçanın, sayılar satış başına bir kez.
       const parcalar = odemeParcalari(t, h.genel);
@@ -164,7 +165,7 @@ export function Raporlar({ k }) {
     for (const x of t.kampanyalar || []) {
       const key = x.id || x.ad;
       const y = kmpMap.get(key) || { ad: x.ad, tur: x.tur || 'indirim', adet: 0, tutar: 0 };
-      y.adet++; y.tutar += x.hakedis || 0;
+      y.adet++; y.tutar += x.tur === 'set' ? (x.siemens || 0) : (x.hakedis || 0); // set: Siemens'in ödediği hak ediş
       kmpMap.set(key, y);
     }
     const sayilan = new Set();
@@ -247,7 +248,7 @@ export function Raporlar({ k }) {
         parcali ? pr.filter((p) => p.tur === 'kart').map((p) => p.taksit).join(' + ') : t.odeme === 'kart' && t.taksit ? t.taksit : '',
         parcali ? pr.map((p) => parcaYazi(p, true)).join(' + ') : t.odeme === 'kart' && t.kartProgram ? t.kartProgram : t.odeme === 'nakit' && t.nakitYeri ? t.nakitYeri : '',
         t.kalemler.map((x) => (x.adet > 1 ? x.adet + ' × ' : '') + x.kod).join(', '),
-        Math.round(h.liste), Math.round(h.liste - h.genel - h.kampanya), Math.round(h.kampanya), Math.round(h.genel), satisMi(t) ? Math.round(satisTutari(t, h.genel)) : '',
+        Math.round(h.liste), Math.round(h.liste - h.genel - h.siemens), Math.round(h.siemens), Math.round(h.genel), satisMi(t) ? Math.round(satisTutari(t, h.genel)) : '',
         kisim(true), kisim(false), Math.round(t.cekToplam || 0)];
       if (toptanGor) r.push(h.maliyette ? 'Net toptan − iskonto' : 'Perakende − iskonto', Math.round(h.toptan), Math.round(h.maliyet), Math.round(h.kar), t.kalemler.filter((x) => x.toptanTahmini).map((x) => x.kod).join(', '));
       return r.map(hucre).join(';');
@@ -342,7 +343,7 @@ export function Raporlar({ k }) {
           <div class="kart-bas"><div><h3>Kampanyalar</h3><small>Satışlarda kullanılan bundle ve hediye çekleri</small></div></div>
           ${kampanyalar.length ? html`<div class="kart-govde rp-liste">${kampanyalar.map((x) => html`<div class="rp-satir">
             <span class=${'rp-ikon ' + (x.tur === 'cek' ? 'cek' : x.tur === 'hediye' ? 'hediye' : '')}><${Ikon} ad=${x.tur === 'indirim' ? 'etiket' : 'kutu'} boyut=${15} /></span>
-            <div class="rp-metin"><b>${x.ad}</b><small>${x.adet} satışta${x.tur === 'cek' ? ' · fiyattan düşülmedi, müşteriye çek' : x.tur === 'hediye' ? ' · hediye ürün' : ' · tekliften düşülen hak ediş'}</small></div>
+            <div class="rp-metin"><b>${x.ad}</b><small>${x.adet} satışta${x.tur === 'cek' ? ' · fiyattan düşülmedi, müşteriye çek' : x.tur === 'hediye' ? ' · hediye ürün' : x.tur === 'set' ? ' · set fiyatıyla satış, Siemens hak edişi' : ' · tekliften düşülen hak ediş'}</small></div>
             <span class="rp-deger">${x.tur === 'hediye' ? html`<b>hediye</b>` : html`<b>${tl(x.tutar)}</b><small>${x.tur === 'cek' ? 'çek' : 'hak ediş'}</small>`}</span></div>`)}
             <div class="rp-dip"><span>Toplam hak ediş <b>${tl(kmpToplam)}</b></span>${cekToplam ? html`<span>Verilen hediye çeki <b>${tl(cekToplam)}</b></span>` : null}</div></div>`
           : html`<div class="bos-kucuk">Bu dönemde kampanyalı satış yok.</div>`}

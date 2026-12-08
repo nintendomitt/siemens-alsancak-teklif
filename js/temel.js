@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=30';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=30';
+import { DEMO_KATALOG } from './katalog.js?v=31';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=31';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -113,7 +113,9 @@ export function birimNet(kalem, adim) {
 // Kampanya (BSH'nin bayiye ödediği hak ediş, TL) satır fiyatlarından sonra toplamdan düşülür, ek iskonto en son uygulanır.
 // Satır fiyatı perakende teklifinde perakende − iskonto, maliyet + kâr teklifinde maliyet × (1 + kâr) (Şeref'in set hesabı:
 // ürün fiyatları − hak ediş). Hak ediş bayiye geri döndüğü için gelire ve kâra eklenir. Kâr maliyete göre (eski tekliflerde toptana).
-export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = false) {
+// siemens: düşülen kampanya tutarının Siemens'in ödediği kısmı (gelire ve kâra o girer). Set kampanyasında düşülen tutar set
+// fiyatına inen farktır; Siemens'in ödediği (ör. 2'li LDA 4.000) bundan azsa gerisi mağazanın set indirimidir. Verilmezse kampanyanın tamamı.
+export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = false, siemens = null) {
   let liste = 0, ara = 0, toptan = 0, maliyet = 0, tahmini = 0;
   const satirlar = kalemler.map((k) => {
     const birim = birimNet(k, adim);
@@ -128,9 +130,10 @@ export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = fal
   kampanya = Math.min(kampanya || 0, ara);
   const kampanyali = ara - kampanya;
   const genel = ekIskonto ? yuvarla(kampanyali * (1 - ekIskonto / 100), adim) : kampanyali;
-  const gelir = genel + kampanya;
+  const sie = siemens == null ? kampanya : Math.max(0, Math.min(siemens, kampanya));
+  const gelir = genel + sie;
   return {
-    satirlar, liste, ara, kampanya, kampanyali, genel, toptan, maliyet, tahmini, maliyette,
+    satirlar, liste, ara, kampanya, siemens: sie, kampanyali, genel, toptan, maliyet, tahmini, maliyette,
     satirIndirim: liste - ara,
     ekTutar: kampanyali - genel,
     indirim: liste - genel,
@@ -142,7 +145,10 @@ export function hesapla(kalemler, ekIskonto, adim, kampanya = 0, maliyette = fal
   };
 }
 export const maliyetModu = (t) => !!t && t.fiyatModu === 'maliyet';
-export const teklifHesap = (t, adim) => hesapla(t.kalemler, t.ekIskonto, adim, t.kampanyaTutar || 0, maliyetModu(t));
+// kayıtlı teklifte kampanya tutarının Siemens'in ödediği kısmı: set kampanyalarında düşülen fark ile Siemens hak edişi ayrıdır
+export const kampanyaSiemens = (t) => (t.kampanyaTutar || 0)
+  - (t.kampanyalar || []).reduce((a, x) => a + (x.tur === 'set' ? Math.max(0, (x.hakedis || 0) - (x.siemens || 0)) : 0), 0);
+export const teklifHesap = (t, adim) => hesapla(t.kalemler, t.ekIskonto, adim, t.kampanyaTutar || 0, maliyetModu(t), kampanyaSiemens(t));
 // Maliyet + kâr: her kampanyanın hak edişi kampanyadaki ürünlere maliyetleriyle orantılı dağıtılır (kod → toplam TL).
 export function hakedisPaylari(kalemler, uygulanan) {
   const bul = new Map(kalemler.map((x) => [x.kod, x]));
@@ -190,11 +196,14 @@ export function kampanyaPayi(teklif, kod, adim) {
 // fiyata yansımaması lazım"; v28). Toplam her yerde ekIskonto ile hesaplanır (müşteri sayfası da): bu tekliflerde ekIskonto, özel
 // fiyatlılar hariç tutardan verilen indirimin bütün ara toplama oranıdır; satırlara düşen yüzde ekOzelsiz'dir (özel fiyatlı satıra 0).
 // ekOzelsiz yazılı olmayan (eski ya da özel fiyatlı ürünü olmayan) teklifte ek iskonto her satıra aynı oranda düşer.
-export const satirEki = (t, x) => (t && t.ekOzelsiz != null ? (x && x.liste ? 0 : t.ekOzelsiz) : (t && t.ekIskonto) || 0);
-// toplamdan indirimin tabanı: ara toplamdan (kampanyalar düşülmüş) özel fiyatlı satırlar, kendi kampanya paylarıyla çıkarılır
-// (net toptan teklifi: satırda fiyat ve hakedisPay hazır, fiyatla)
-export const ozelsizTaban = (kalemler, kampanyali, adim) =>
-  Math.max(0, kampanyali - kalemler.reduce((a, x) => a + (x.liste ? (birimNet(x, adim) - (x.hakedisPay || 0)) * x.adet : 0), 0));
+// Set fiyatıyla satılan ürün (satırda set: <set kodu>) da özel fiyatlı gibidir: iskonto yok, toplamdan indirim yansımaz (v31). Özel
+// fiyat yalnız net toptan teklifinde geçerlidir (perakende teklifinde özel listeli satır sıradan satırdır); set iki yöntemde de sabittir.
+export const satirSabit = (x, maliyetli) => !!(x && (x.set || (maliyetli && x.liste)));
+export const satirEki = (t, x) => (t && t.ekOzelsiz != null ? (satirSabit(x, maliyetModu(t)) ? 0 : t.ekOzelsiz) : (t && t.ekIskonto) || 0);
+// toplamdan indirimin tabanı: ara toplamdan (kampanyalar düşülmüş) özel fiyatlı ve set fiyatlı satırlar, kendi kampanya paylarıyla
+// çıkarılır. t: { kalemler, kampanyalar, fiyatModu } (set satırlarının payı set farkıdır: set satırları toplamı set fiyatına iner)
+export const ozelsizTaban = (t, kampanyali, adim) => Math.max(0, kampanyali
+  - t.kalemler.reduce((a, x) => a + (satirSabit(x, maliyetModu(t)) ? (birimNet(x, adim) - kampanyaPayi(t, x.kod, adim)) * x.adet : 0), 0));
 // satırın kampanya ve ek iskonto dahil birim fiyatı (şubeler arası karşılaştırma için)
 export const efektifBirim = (teklif, kalem, adim) => (birimNet(kalem, adim) - kampanyaPayi(teklif, kalem.kod, adim)) * (1 - satirEki(teklif, kalem) / 100);
 export const toplamIskonto = (i, e) => (1 - (1 - (i || 0) / 100) * (1 - (e || 0) / 100)) * 100;
@@ -353,6 +362,11 @@ function ozelUygula(d, satirlar) {
         seri: asil.seri || '', gorsel: asil.gorsel || null, ozellik: asil.ozellik || [], oneCikan: asil.oneCikan || [], kaynak: 'ozel',
         perakende: per || (asil.perakende > 0 ? asil.perakende : fiyat), toptan: null, maliyet: fiyat, ozel };
       if (bul.has(u.kod)) Object.assign(bul.get(u.kod), u); else { urunler.push(u); bul.set(u.kod, u); }
+    } else if (r.liste === 'set') {
+      // hazır setin kendi fiyatı (liste 'set', kod = katalogdaki set kodu; Şeref, 8 Ara 2026). Set katalogda yoksa ya da parçası
+      // eksikse fiyat kullanılmaz. Fiyat yalnız veritabanında: herkese açık katalogda set fiyatı yok.
+      const u = bul.get(r.kod);
+      if (u && u.kategori === 'Set' && (u.parcalar || []).length >= 2) { u.setFiyat = fiyat; u.setAy = r.ay || ''; }
     }
   }
   d.katalog.ozelVar = urunler.some((u) => u.ozel);
@@ -727,7 +741,7 @@ export function kampanyaDurumu(k, iso) {
   if (k.bitis && t > k.bitis) return 'bitti';
   return 'aktif';
 }
-export function kampanyaHesapla(kalemler, kampanyalar, iso) {
+export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
   // tutar eşikli kampanya (ör. 150.000 TL beyaz eşya alana kahve makinesi): ilgili ürünlerin satır iskontolu tutarı eşiği geçmeli;
   // kampanyalı ve EX satırı eşiğe sayılmaz (dinamik listedeki özel fiyatlı satır sayılır)
   const esikTutari = (k) => kalemler.reduce((a, x) => {
@@ -737,7 +751,23 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     return kat.length && !kat.includes(u.kategori) ? a : a + (x.fiyat > 0 ? x.fiyat : (x.perakende || 0) * (1 - (x.iskonto || 0) / 100)) * x.adet;
   }, 0);
   const esikTamam = (k) => !k.esik || !k.esik.tutar || esikTutari(k) >= k.esik.tutar;
-  const aktif = (kampanyalar || []).filter((k) => kampanyaDurumu(k, iso) === 'aktif' && (k.slotlar || []).length && esikTamam(k));
+  // set kampanyası (setKampanyalari): değeri, setin ürünlerinin iskontosuz satır fiyatları toplamı − set fiyatı (set satırlarında
+  // iskonto kapalı, böylece toplam tam set fiyatı olur). Sepette olmayan ürün katalog fiyatıyla sayılır (yalnız öneri tutarı için).
+  // Set fiyatı ürünlerin toplamından düşük değilse set kampanyası yoktur (ürünler kendi fiyatlarıyla, ikili kampanyalarla satılır).
+  const netToptanli = kalemler.some((x) => x.taban > 0); // net toptan teklifi: satırlar fiyatla'dan gelir
+  const fiyat0 = new Map();
+  kalemler.forEach((x) => { if (!fiyat0.has(x.kod)) fiyat0.set(x.kod, x.taban > 0 ? yuvarla(x.taban, adim) : (x.perakende || 0)); });
+  const katalogFiyat0 = (kod) => {
+    const u = urunBul(kod);
+    if (!u) return 0;
+    const m = netToptanli ? maliyetAl(toptanAl(u)) : 0;
+    return m > 0 ? yuvarla(m, adim) : (u.perakende || 0);
+  };
+  const setDeger = new Map();
+  for (const k of kampanyalar || []) {
+    if (k.tur === 'set') setDeger.set(k, (k.slotlar || []).reduce((a, sl) => { const c = (sl.kodlar || [])[0]; return a + (fiyat0.has(c) ? fiyat0.get(c) : katalogFiyat0(c)); }, 0) - (k.setFiyat || 0));
+  }
+  const aktif = (kampanyalar || []).filter((k) => kampanyaDurumu(k, iso) === 'aktif' && (k.slotlar || []).length && esikTamam(k) && (k.tur !== 'set' || setDeger.get(k) > 0));
   const birimler = [];
   kalemler.forEach((x) => {
     const u0 = urunBul(x.kod) || { kod: x.kod, kategori: x.kategori, seri: '' };
@@ -746,7 +776,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     const u = { ...(kampanyaDisi(x.liste) ? { ...u0, ozel: { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0), satirListe: x.liste || '' };
     for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
   });
-  const deger = (k) => (k.tur === 'hediye' ? ((urunBul(k.hediyeKod) || {}).perakende || 1) / 1000 : (k.hakedis || 0));
+  const deger = (k) => (k.tur === 'hediye' ? ((urunBul(k.hediyeKod) || {}).perakende || 1) / 1000 : k.tur === 'set' ? setDeger.get(k) : (k.hakedis || 0));
   // değerli kampanya önce denenir: arama sınırına takılan büyük sepette de ilk iniş en iyi çözümü bulur
   // (LDA'ya kurutma girince 2'li LDA kurutmaları önce kapıp 8.000 / 11.900'lük kampanyayı kaçırıyordu)
   aktif.sort((a, b) => deger(b) - deger(a));
@@ -785,11 +815,19 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
   };
   ara(new Set(birimler.map((b) => b.i)), [], 0, 0);
   const kullanilan = new Set(en.secim.flatMap((s) => s.es));
-  const uygulanan = en.secim.map(({ k, es }) => ({
-    id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', tur: k.tur || 'indirim', kampanya: k.kampanya || 0,
-    hakedis: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.tur === 'hediye' ? k.hediyeKod : null,
-    kodlar: es.map((i) => birimler[i].kod),
-  }));
+  // set kampanyasında Siemens'in ödediği hak ediş: setin ürünleri set olmadan hangi kampanyalara girerdi (ör. 2'li LDA 4.000).
+  // Düşülen tutarın kalanı mağazanın set indirimidir; rapordaki hak ediş ve kâr Siemens payıyla hesaplanır.
+  const normal = (kampanyalar || []).filter((k) => k.tur !== 'set');
+  const siemensPayi = (kodlar) => kampanyaHesapla(kodlar.map((c) => ({ ...kalemler.find((x) => x.kod === c), adet: 1 })), normal, iso, adim).toplam;
+  const uygulanan = en.secim.map(({ k, es }) => {
+    const x = {
+      id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', tur: k.tur || 'indirim', kampanya: k.kampanya || 0,
+      hakedis: k.tur === 'hediye' ? 0 : deger(k), hediyeKod: k.tur === 'hediye' ? k.hediyeKod : null,
+      kodlar: es.map((i) => birimler[i].kod),
+    };
+    if (k.tur === 'set') Object.assign(x, { setKod: k.setKod, setFiyat: k.setFiyat, siemens: Math.min(x.hakedis, siemensPayi(x.kodlar)) });
+    return x;
+  });
   // tek ürün eksik kalan kampanyalar: "şunu eklerseniz uygulanır" önerisi
   const oneriler = [];
   const bos = birimler.filter((b) => !kullanilan.has(b.i));
@@ -805,11 +843,14 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     });
     if (eksik.length === 1 && (ozelDolu >= 1 || k.esik)) {
       const sl = k.slotlar[eksik[0]];
+      // set: eksik ürün sepette zaten varsa (başka kampanyada ya da özel listeden) "ekleyin" denmez
+      if (k.tur === 'set' && birimler.some((b) => kodUyar(b.kod, sl.kodlar))) continue;
       // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
       const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
       // sepetteki özel fiyatlı ürün bu yuvaya girmiyorsa (kampanyalı ya da EX; ozelHaric yuvasında dinamik de) öneride nedeni yazılır
       const ozelEngel = [...new Set(birimler.filter((b) => ozelEngelli(sl, b.u) && (sl.kategoriler || []).includes(b.u.kategori)).map((b) => b.kod))];
-      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : (k.hakedis || 0), hediyeKod: k.hediyeKod || null, slot: sl, degisim, ozelEngel });
+      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : deger(k), hediyeKod: k.hediyeKod || null, slot: sl, degisim, ozelEngel,
+        ...(k.tur === 'set' ? { setFiyat: k.setFiyat } : {}) });
     }
   }
   oneriler.sort((a, b) => b.tutar - a.tutar);
@@ -821,9 +862,24 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso) {
     const k = cekKmp.find((c) => (c.cekler || {})[x.kod]);
     if (k) cekler.push({ id: k.id, ad: k.ad, musteriAd: k.musteriAd || '', kod: x.kod, adet: x.adet, birim: k.cekler[x.kod], tutar: k.cekler[x.kod] * x.adet });
   });
-  return { uygulanan, toplam: uygulanan.reduce((a, x) => a + x.hakedis, 0), oneriler, cekler, cekToplam: cekler.reduce((a, x) => a + x.tutar, 0) };
+  return {
+    uygulanan, toplam: uygulanan.reduce((a, x) => a + x.hakedis, 0), siemens: uygulanan.reduce((a, x) => a + (x.tur === 'set' ? x.siemens : x.hakedis), 0),
+    oneriler, cekler, cekToplam: cekler.reduce((a, x) => a + x.tutar, 0),
+  };
 }
 const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: kategoriler || [], kodlar: kodlar || [], seriler: seriler || [], haric: haric || [] });
+// Kendi fiyatı olan hazır set (ozel_fiyat 'set'; Şeref, 8 Ara 2026: buzdolabı + bulaşık ikilileri, "bu ikililere iskonto kapat"):
+// setin bütün ürünleri teklifteyse toplamları set fiyatına iner. Ürün fiyatları ile set fiyatı arasındaki fark "set kampanyası"
+// olarak düşülür (müşteri "Kampanya: <set adı>" görür), set satırlarında iskonto kapanır, toplamdan indirim onlara yansımaz.
+// Ürünler setten değil tek tek eklense de uygulanır; bir ürün yine tek kampanyada (ikili kampanya yerine set). Kampanya listesine
+// (Kampanyalar sayfası, ayar) yazılmaz: her açılışta katalogdaki set fiyatlarından kurulur.
+export function setKampanyalari(urunler) {
+  return (urunler || []).filter((u) => u.kategori === 'Set' && u.setFiyat > 0 && (u.parcalar || []).length >= 2)
+    .map((u) => ({ id: 'set-' + u.kod, ad: u.ad, musteriAd: u.ad, tur: 'set', aktif: true, setKod: u.kod, setFiyat: u.setFiyat,
+      slotlar: u.parcalar.map((p) => yuva(p, [], [p])) }));
+}
+// teklifte geçerli kampanyalar: kampanya listesi + set fiyatları
+export const tumKampanyalar = (d) => [...((d && d.kampanyalar) || []), ...setKampanyalari(d && d.katalog && d.katalog.urunler)];
 // Aralık 2026: "ALSANCAK SİEMENS ARALIK DİNAMİK LİSTESİ 2026" dosyasının ARALIK BUNDLE sayfası.
 // Teklifte hak ediş düşülür, duyurulan indirim bilgi olarak durur. Kasım'ın hediye çeki kampanyaları Aralık dosyasında yok.
 // 2'li LDA ve kurutma + LDA kampanyaları. LDA = bütün buzdolapları, çamaşır makineleri (kurutmalı dahil), bulaşık makineleri,
