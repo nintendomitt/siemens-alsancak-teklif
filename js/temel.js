@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=32';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=32';
+import { DEMO_KATALOG } from './katalog.js?v=33';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=33';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -957,6 +957,7 @@ export const DURUMLAR = {
   gonderildi: { ad: 'Gönderildi', renk: 'mavi' },
   goruldu: { ad: 'Müşteri gördü', renk: 'teal' },
   onaylandi: { ad: 'Onaylandı', renk: 'yesil' },
+  'acik-hesap': { ad: 'Açık hesap', renk: 'mor' },
   reddedildi: { ad: 'Reddedildi', renk: 'kirmizi' },
   'suresi-doldu': { ad: 'Süresi doldu', renk: 'gri' },
   'otomatik-red': { ad: 'Otomatik red', renk: 'kirmizi' },
@@ -966,7 +967,7 @@ export const DURUMLAR = {
 // "Otomatik red" olur: düzenlenemez, müşteri linki kapanır, yalnız kopyalanır (kopya güncel fiyatla gelir). Satış kapanırken ödeme
 // şekli (nakit / kart) girilir; onaylanıp ödemesi girilmeden ayı kapanan sipariş "Tamamlanmadı" olur ve satışlardan çıkar (raporda
 // "Tamamlanmayan siparişler"); ödeme sonradan girilirse satışa döner. Durumlar hesapla bulunur, veritabanındaki durum değişmez.
-export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı', parcali: 'Parçalı ödeme' };
+export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kredi kartı', parcali: 'Parçalı ödeme', acik: 'Açık hesap (kapora)' };
 // Kartla ödemede tek çekim mi, kaç taksit mi olduğu da girilir (t.taksit: 1 = tek çekim, 2–9 = taksit; Şeref, 4 Ara 2026:
 // "taksitli satış ise kaç taksit olduğu yazıyor"). 4 Ara'dan önce girilen kart satışlarında taksit yoktur, yalnız "Kredi kartı" yazar.
 // Kartla çekilen tutar da girilir (Şeref, 4 Ara 2026): t.kartProgram (taksitte kartın programı, ör. Bonus), t.kartTutar (elle
@@ -987,18 +988,56 @@ const gecerliParcalar = (t) => (t.parcalar || []).filter((p) => p && parcaTutar(
 export const tlKurus = (x) => (Number.isInteger(Math.round((x || 0) * 100) / 100)
   ? tl(x) : new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + ' TL');
 // parça yazısı. Uzun: "Mağaza kasa 50.000 TL", "Kart 6 taksit (Bonus) 75.500 TL"; kısa: "nakit", "havale", "6 taksit", "tek çekim"
+// açık hesabın kaporası "Kapora …" diye yazılır: "Kapora Mağaza kasa 10.000 TL", kısa "kapora nakit"
 export const parcaYazi = (p, uzun = true) => {
+  const on = p.kapora ? (uzun ? 'Kapora ' : 'kapora ') : '';
   if (p.tur === 'nakit') {
-    if (!uzun) return !p.yer || p.yer === NAKIT_YERLERI[0] ? 'nakit' : 'havale';
-    return `${p.yer || 'Nakit / havale'} ${tlKurus(parcaTutar(p))}`;
+    if (!uzun) return on + (!p.yer || p.yer === NAKIT_YERLERI[0] ? 'nakit' : 'havale');
+    return `${on}${p.yer || 'Nakit / havale'} ${tlKurus(parcaTutar(p))}`;
   }
   const n = Number(p.taksit) || 0;
   const tk = n > 1 ? `${n} taksit` : n === 1 ? 'tek çekim' : 'kart';
-  return uzun ? `Kart ${tk}${p.program ? ` (${p.program})` : ''} ${tlKurus(parcaTutar(p))}` : tk;
+  return uzun ? `${on}${on ? 'kart' : 'Kart'} ${tk}${p.program ? ` (${p.program})` : ''} ${tlKurus(parcaTutar(p))}` : on + tk;
 };
+// Açık hesap (Şeref, 9 Ara 2026: "insanlar satın almadan önce kapora bırakabiliyorlar, fiyatı sabitlemek için; daha sonra ay
+// içerisinde tamamlıyorlar"; işletme kaporayı ne türde aldığını yazar; raporda "açık hesap", dokununca hangi hesaplar olduğu).
+// Satış kapora alınınca kapanır, fiyat sabitlenir; kalan sonra tahsil edilir. t.odeme 'acik'; t.parcalar alınan ödemeler: ilki kapora
+// ({ ...parça, kapora: true, tarih }), sonrakiler tahsilat ({ ...parça, tarih }); parça biçimi parçalı ödemedeki gibi (nakitte yer,
+// kartta taksit, program, kartla çekilen tutar ve peşin karşılığı). t.acikHesap { acilis (kapora anı), sonGun ('YYYY-MM-DD', kalanın
+// son ödeme günü, varsayılan kapora ayının son günü), hesap (teklif tutarı) }. Kalan (peşin) = teklif tutarı − alınanların peşin
+// karşılığı (kartta vade farkı düşülür). Kalan tahsil edilince hesap kapanır: ödeme parçalı olur (kapora + tahsilatlar),
+// t.acikHesap.kapanis yazılır. Müşteri vazgeçerse teklif reddedilir (t.acikHesap.iptal), kapora kaydı kalır.
+// Açık hesap satıştır (kapora günü sayılır); satış tutarı alınanlar + kalan (peşin), ödeme kutularına yalnız alınanlar girer.
+export const parcaPesin = (p) => (p && p.tur === 'kart' && Number(p.pesin) > 0 ? Number(p.pesin) : parcaTutar(p));
+export const acikHesapMi = (t) => !!t && t.durum === 'onaylandi' && t.odeme === 'acik';
+export const kaporaParcasi = (t) => ((t && t.parcalar) || []).find((p) => p && p.kapora) || null;
+// kalan (peşin): teklif tutarı (genel; verilmezse kapora anındaki tutar) − alınanların peşin karşılığı
+export function acikKalan(t, genel) {
+  const g = Number(genel != null ? genel : t.acikHesap && t.acikHesap.hesap) || 0;
+  const alinan = gecerliParcalar(t).reduce((a, p) => a + parcaPesin(p), 0);
+  return Math.max(0, Math.round((g - alinan) * 100) / 100);
+}
+export const yerelGun = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// kalanın son ödeme günü (YYYY-MM-DD): girilmediyse kapora ayının son günü
+export const acikSonGun = (t) => (t.acikHesap && /^\d{4}-\d{2}-\d{2}$/.test(t.acikHesap.sonGun || '') ? t.acikHesap.sonGun
+  : yerelGun(new Date(aySonu((t.acikHesap && t.acikHesap.acilis) || new Date().toISOString()))));
+// "YYYY-MM-DD" → yerel gün başı (tarih() ile yazmak için ISO)
+export const gunTarihi = (g) => { const [y, m, d] = String(g).split('-').map(Number); return new Date(y, m - 1, d, 12).toISOString(); };
+// son ödeme gününe kalan gün: bugün son günse 0, geçtiyse eksi
+export function acikGunFarki(t) {
+  const [y, m, g] = acikSonGun(t).split('-').map(Number);
+  const bugun = new Date(); bugun.setHours(0, 0, 0, 0);
+  return Math.round((new Date(y, m - 1, g) - bugun) / 864e5);
+}
 export const odemeYazi = (t, uzun = false) => {
   if (!t || !t.odeme) return '';
   const ad = ODEMELER[t.odeme] || t.odeme;
+  if (t.odeme === 'acik') {
+    // kısa yazı (listeler) yuvarlar; uzun yazı (geçmiş kaydı) kartlı kaporada kuruşu da yazar
+    const k = acikKalan(t);
+    if (!uzun) return `Açık hesap · kalan ${tl(k)}`;
+    return [ad, gecerliParcalar(t).map((x) => parcaYazi(x, true)).join(' + '), `kalan ${tlKurus(k)}`].filter(Boolean).join(' · ');
+  }
   if (t.odeme === 'parcali') {
     const p = gecerliParcalar(t);
     return [uzun ? ad : 'Parçalı', p.map((x) => parcaYazi(x, uzun)).join(' + ')].filter(Boolean).join(' · ');
@@ -1014,6 +1053,7 @@ export const odemeYazi = (t, uzun = false) => {
 // '' (ödeme girilmedi). Şeref, 4 Ara 2026: "taksitli mi kredi kartı mı olduğu ve kaç taksit olduğu" raporda görünsün.
 export const odemeTuru = (t) => {
   if (t.odeme === 'parcali') return 'parcali';
+  if (t.odeme === 'acik') return 'acik';
   if (t.odeme === 'nakit') return 'nakit';
   if (t.odeme !== 'kart') return '';
   const n = Number(t.taksit) || 0;
@@ -1023,6 +1063,8 @@ export const odemeTuru = (t) => {
 // Şeref, 4 Ara 2026: "taksit tutarı belirlendikten sonra raporda satış tutarı da aynı tutar yazmalı". Kâr ve iskonto peşin (nakit)
 // fiyattan hesaplanır: vade farkı ve küsürat düzeltmesi kâra yansımaz.
 export const satisTutari = (t, genel) => {
+  // açık hesap: alınanlar (kapora ve tahsilatlar, kartta kartla çekilen) + kalan (peşin); kalan tahsil edilince parçalı ödemeye döner
+  if (t && t.odeme === 'acik') return Math.round((gecerliParcalar(t).reduce((a, p) => a + parcaTutar(p), 0) + acikKalan(t, genel)) * 100) / 100;
   if (t && t.odeme === 'parcali') {
     const s = gecerliParcalar(t).reduce((a, p) => a + parcaTutar(p), 0);
     if (s > 0) return Math.round(s * 100) / 100;
@@ -1032,11 +1074,11 @@ export const satisTutari = (t, genel) => {
   return genel;
 };
 export const ODEME_TURLERI = { nakit: 'Nakit / havale', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli', kart: 'Kredi kartı (taksit girilmedi)',
-  parcali: 'Parçalı ödeme' };
+  parcali: 'Parçalı ödeme', acik: 'Açık hesap' };
 // her ödemeyi parçalara çevirir (rapor, Excel): nakit ve kart satışı tek parçadır (tutarı satış tutarı); ödeme girilmediyse boş
 export const odemeParcalari = (t, genel) => {
   if (!t || !t.odeme) return [];
-  if (t.odeme === 'parcali') return gecerliParcalar(t);
+  if (t.odeme === 'parcali' || t.odeme === 'acik') return gecerliParcalar(t); // açık hesapta yalnız alınanlar (kalan parça değil)
   const tutar = satisTutari(t, genel);
   if (t.odeme === 'nakit') return [{ tur: 'nakit', yer: t.nakitYeri || '', tutar }];
   if (t.odeme === 'kart') return [{ tur: 'kart', taksit: Number(t.taksit) || 0, program: t.kartProgram || '', tutar }];
@@ -1055,14 +1097,15 @@ export function satisTarihi(t) {
 // onaylanmış ama ödeme şekli girilmemiş sipariş
 export const odemeBekliyor = (t) => t.durum === 'onaylandi' && !t.odeme && satisTarihi(t) >= ODEME_BASLANGIC;
 export function gercekDurum(t) {
+  if (acikHesapMi(t)) return 'acik-hesap'; // kapora alındı, kalan bekleniyor: satış sayılır, fiyat sabit (otomatik red ve tamamlanmadı olmaz)
   const buAy = fiyatAyi(new Date().toISOString());
   if (['taslak', 'onay-bekliyor', 'gonderildi', 'goruldu'].includes(t.durum) && fiyatAyi(t.olusturma) < buAy) return 'otomatik-red';
   if (odemeBekliyor(t) && fiyatAyi(satisTarihi(t)) < buAy) return 'tamamlanmadi';
   if ((t.durum === 'gonderildi' || t.durum === 'goruldu') && kalanGun(t.gecerlilik) < 0) return 'suresi-doldu';
   return t.durum;
 }
-// satış: onaylanmış ve tamamlanmamış sayılmayan sipariş (bu ay ödemesi girilmemiş olan da satıştır)
-export const satisMi = (t) => gercekDurum(t) === 'onaylandi';
+// satış: onaylanmış ve tamamlanmamış sayılmayan sipariş (bu ay ödemesi girilmemiş olan da satıştır); açık hesap (kaporalı) da satıştır
+export const satisMi = (t) => ['onaylandi', 'acik-hesap'].includes(gercekDurum(t));
 export const acikMi = (t) => ['gonderildi', 'goruldu', 'onay-bekliyor'].includes(gercekDurum(t));
 
 // ---------- çakışma ----------

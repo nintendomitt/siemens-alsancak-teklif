@@ -1109,7 +1109,7 @@ small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar 
 .tablo td small.rp-odeme-mobil { display: none; }
 @media (max-width: 640px) {
   .tablo td small.rp-odeme-mobil { display: block; font-weight: 600; white-space: normal; }
-  .tablo td small.rp-odeme-mobil:not(.amber):not(.turuncu) { color: var(--ink-2); }
+  .tablo td small.rp-odeme-mobil:not(.amber):not(.turuncu):not(.mor) { color: var(--ink-2); }
   .tablo td small.rp-odeme-mobil.turuncu { color: var(--orange); }
 }
 .rp-odeme-uyari { margin: -6px 0 18px; }
@@ -1190,3 +1190,31 @@ small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar 
   .ck-eylem { padding: 12px 14px 16px; }
   .ck-eylem .btn { width: 100%; justify-content: center; }
 }
+
+/* v33 · açık hesap (kapora bırakıp fiyatı sabitleyen müşteri; kalan sonra tahsil edilir) */
+:root { --mor: #4B32A8; --mor-50: #F4F0FF; --mor-100: #E4DCFC; }
+.durum-mor { background: var(--mor-50); color: var(--mor); box-shadow: inset 0 0 0 1px var(--mor-100); }
+.serit.mor { background: #F8F5FF; color: #3E2A8C; border: 1px solid var(--mor-100); }
+.serit.mor small.gecikme { color: var(--red); font-weight: 600; opacity: 1; }
+.ikon-kutu.mor { background: var(--mor-50); color: var(--mor); }
+.mor-yazi { color: var(--mor); }
+.kirmizi-yazi { color: var(--red); }
+.tablo td small.kirmizi { color: var(--red); font-weight: 600; }
+.tablo td small.kirmizi-yazi { color: var(--red); font-weight: 600; }
+.odeme-secim .secim.acik { grid-column: 1 / -1; border-style: dashed; border-color: #CFC3F7; }
+.odeme-secim .secim.acik b { color: var(--mor); }
+button.secim.acik:hover { border-color: var(--mor); background: var(--mor-50); }
+.odeme-secim .secim.acik.secili { border-style: solid; border-color: var(--mor); background: var(--mor-50); }
+.ak-parca { margin-bottom: 2px; }
+.ak-gun input[type="date"] { width: auto; min-width: 170px; height: 44px; font-variant-numeric: tabular-nums; }
+.ak-kapat { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: var(--mor-50); color: #3E2A8C; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ak-kapat input { width: 16px; height: 16px; accent-color: var(--mor); flex: none; }
+.rp-kpi.n4 .kpi { min-width: 0; }
+@media (max-width: 640px) { .rp-kpi.n4 { grid-template-columns: 1fr; } }
+.kpi.tikla.rp-acik-kutu small .ikon { color: var(--mor); }
+.kpi.tikla.rp-acik-kutu:hover:not(:disabled) { border-color: var(--mor-100); }
+.kpi.tikla.rp-acik-kutu:disabled { cursor: default; }
+.kpi.tikla.rp-acik-kutu:disabled b { color: var(--faint); }
+.kpi.tikla.rp-acik-kutu.gecikti { border-color: #F8D3CF; }
+.rp-gecikme { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: var(--red); font-size: 12px; font-weight: 600; }
+.tablo td small.rp-odeme-mobil.mor { color: var(--mor); }

@@ -8,13 +8,13 @@ import {
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
-  odemeParcalari, parcaYazi, tumKampanyalar,
-} from './temel.js?v=32';
-import { TAKSIT } from './taksit.js?v=32';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=32';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=32';
-import { ListeYukle, sablonIndir } from './yukle.js?v=32';
-import { Raporlar } from './rapor.js?v=32';
+  odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi,
+} from './temel.js?v=33';
+import { TAKSIT } from './taksit.js?v=33';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=33';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=33';
+import { ListeYukle, sablonIndir } from './yukle.js?v=33';
+import { Raporlar } from './rapor.js?v=33';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -255,7 +255,8 @@ function Kabuk({ k, aktif, children }) {
   // dikkat: açık çakışma ve onay bekleyen (bütün şubeleri görene); bu ay onaylanıp ödeme şekli girilmemiş satış (yöneticiye hepsi, diğerlerine kendi)
   const dikkat = (tumunuGorur(k)
     ? db.teklifler.filter((t) => (t.cakisma && t.cakisma.var && t.cakisma.durum === 'acik') || gercekDurum(t) === 'onay-bekliyor').length : 0)
-    + db.teklifler.filter((t) => (yon || t.kullaniciId === k.id) && odemeBekliyor(t) && gercekDurum(t) === 'onaylandi').length;
+    + db.teklifler.filter((t) => (yon || t.kullaniciId === k.id) && ((odemeBekliyor(t) && gercekDurum(t) === 'onaylandi')
+      || (gercekDurum(t) === 'acik-hesap' && acikGunFarki(t) < 0))).length; // açık hesabın son ödeme günü geçti
   const linkler = [
     ['ozet', 'Özet', 'ev'], ['yeni', 'Yeni teklif', 'arti'], ['teklifler', 'Teklifler', 'liste'],
     ['musteriler', 'Müşteriler', 'kisiler'], ['urunler', 'Fiyat listesi', 'kutu'], ['kampanyalar', 'Kampanyalar', 'etiket'], ['raporlar', 'Raporlar', 'grafik'], yon ? ['yonetim', 'Yönetim', 'ayar'] : null,
@@ -312,6 +313,9 @@ function Ozet({ k }) {
   const onayBek = tum.filter((t) => gercekDurum(t) === 'onay-bekliyor');
   // bu ay onaylanıp ödeme şekli girilmemiş satışlar (yönetici hepsini, diğerleri kendi satışlarını görür)
   const odemeBek = kendi.filter((t) => odemeBekliyor(t) && gercekDurum(t) === 'onaylandi');
+  // açık hesaplar (kapora alındı, kalan bekleniyor); son ödeme günü geçenler dikkat listesinde (Şeref, 9 Ara 2026)
+  const acikHesap = kendi.filter((t) => gercekDurum(t) === 'acik-hesap');
+  const acikGec = acikHesap.filter((t) => acikGunFarki(t) < 0).sort((a, b) => acikGunFarki(a) - acikGunFarki(b));
   const s = new Date().getHours();
   const selam = s < 12 ? 'Günaydın' : s < 18 ? 'İyi günler' : 'İyi akşamlar';
   const sonTeklifler = [...tum].sort((a, b) => new Date(b.olusturma) - new Date(a.olusturma)).slice(0, 7);
@@ -329,7 +333,7 @@ function Ozet({ k }) {
     <div class="kpi-izgara">
       <div class="kart kpi"><small><${Ikon} ad="liste" boyut=${15} />${yonetici ? 'Son 30 gün teklif' : 'Son 30 gün teklifleriniz'}</small><b>${son.length}</b><span>${acik.length} teklif müşteride açık</span></div>
       <div class="kart kpi"><small><${Ikon} ad="etiket" boyut=${15} />${yonetici ? 'Teklif tutarı' : 'Teklif tutarınız'}</small><b>${tl(toplam)}</b><span>son 30 gün, KDV dahil</span></div>
-      <a class="kart kpi tikla" href="#/raporlar" title="Raporda onaylanan teklifler ve satışlar"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan teklifler' : 'Onaylanan teklifleriniz'}<${Ikon} ad="sag" boyut=${15} sinif="kpi-git" /></small><b>${tl(onayTutar)}</b><span>${onay.length} teklif · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}</span></a>
+      <a class="kart kpi tikla" href="#/raporlar" title="Raporda onaylanan teklifler ve satışlar"><small><${Ikon} ad="onay" boyut=${15} />${yonetici ? 'Onaylanan teklifler' : 'Onaylanan teklifleriniz'}<${Ikon} ad="sag" boyut=${15} sinif="kpi-git" /></small><b>${tl(onayTutar)}</b><span>${onay.length} teklif · dönüşüm ${son.length ? yuzde(onay.length / son.length) : '%0'}${acikHesap.length ? ` · ${acikHesap.length} açık hesap` : ''}</span></a>
       <a class=${'kart kpi tikla' + (cakisma.length ? ' uyari' : '')} href="#/cakismalar" title="Çakışan teklifleri yan yana karşılaştır"><small><${Ikon} ad="uyari" boyut=${15} />Açık çakışma<${Ikon} ad="sag" boyut=${15} sinif="kpi-git" /></small><b>${cakisma.length}</b><span>aynı müşteriye farklı fiyat${cakisma.length ? ' · karşılaştır' : ''}</span></a>
     </div>
     <div class="ozet-izgara">
@@ -347,7 +351,7 @@ function Ozet({ k }) {
       </div>
       <div>
         <section class="kart">
-          <div class="kart-bas"><h3>Dikkat gerektirenler</h3><small>${cakisma.length + onayBek.length + odemeBek.length} kayıt</small></div>
+          <div class="kart-bas"><h3>Dikkat gerektirenler</h3><small>${cakisma.length + onayBek.length + odemeBek.length + acikGec.length} kayıt</small></div>
           ${onayBek.map((t) => {
             const ku = kullaniciBul(db, t.kullaniciId);
             return html`<a class="dikkat-satir" href=${'#/teklif/' + t.id}><span class="ikon-kutu amber"><${Ikon} ad="kilit" boyut=${17} /></span>
@@ -355,6 +359,8 @@ function Ozet({ k }) {
           })}
           ${odemeBek.map((t) => html`<a class="dikkat-satir" href=${'#/teklif/' + t.id}><span class="ikon-kutu teal"><${Ikon} ad="kart" boyut=${17} /></span>
             <div><b>${t.no} · ${musteriYazi(t, k)} — ödeme şekli girilmedi</b><small>${t.sube} · ${tl(tutar(t, adim))} · onay ${once(satisTarihi(t))}</small></div><${Ikon} ad="sag" boyut=${16} /></a>`)}
+          ${acikGec.map((t) => html`<a class="dikkat-satir" href=${'#/teklif/' + t.id}><span class="ikon-kutu mor"><${Ikon} ad="acik" boyut=${17} /></span>
+            <div><b>${t.no} · ${musteriYazi(t, k)} — açık hesap, son ödeme günü geçti</b><small>${t.sube} · kalan ${tl(acikKalan(t, tutar(t, adim)))} · son gün ${tarih(gunTarihi(acikSonGun(t)), { day: 'numeric', month: 'long' })} (${-acikGunFarki(t)} gün geçti)</small></div><${Ikon} ad="sag" boyut=${16} /></a>`)}
           ${cakisma.map((t) => {
             const ilk = db.teklifler.find((x) => x.id === (t.cakisma.ilgili || [])[0]);
             const fark = ilk ? tutar(t, adim) - tutar(ilk, adim) : 0;
@@ -362,7 +368,7 @@ function Ozet({ k }) {
             return html`<a class="dikkat-satir" href=${'#/cakismalar?t=' + t.id} title="Çakışan teklifleri karşılaştır"><span class="ikon-kutu turuncu"><${Ikon} ad="uyari" boyut=${17} /></span>
               <div><b>${t.no} · ${musteriYazi(t, k)} — farklı fiyat</b><small>${t.sube}${ku ? ` (${ku.ad})` : ''}, ${ilk ? `${ilk.sube} şubesinin ${ilk.no} teklifinden ${tl(Math.abs(fark))} ${fark < 0 ? 'düşük' : 'yüksek'}` : 'önceki teklifle farklı'}</small></div><${Ikon} ad="sag" boyut=${16} /></a>`;
           })}
-          ${!cakisma.length && !onayBek.length && !odemeBek.length ? html`<div class="bos-kucuk">Bekleyen onay, ödeme ya da çakışma yok.</div>` : null}
+          ${!cakisma.length && !onayBek.length && !odemeBek.length && !acikGec.length ? html`<div class="bos-kucuk">Bekleyen onay, ödeme ya da çakışma yok.</div>` : null}
         </section>
         ${yonetici ? html`<section class="kart">
           <div class="kart-bas"><h3>Şubeler</h3><small>son 30 gün</small></div>
@@ -994,6 +1000,13 @@ function TeklifDetay({ k, id, yeni }) {
   const [parcaAdim, setParcaAdim] = useState(false); // ödeme penceresinde parçalı ödeme seçildi: nakit ve kart parçaları
   // parçalar: { tur: 'nakit' | 'kart', yer, taksit, program, metin, elle }; son parça elle yazılmadıysa kalanı alır
   const [parcalar, setParcalar] = useState([]);
+  // açık hesap (Şeref, 9 Ara 2026: kapora bırakıp fiyatı sabitleyen müşteri kalanı ay içinde öder): kapora adımı ("Satış oldu" ya da
+  // ödeme şekli) ve tahsilat penceresi (odemeSor 'tahsil'). Girdi: { tur: 'nakit' | 'kart', yer, taksit, program, metin, elle, sonGun,
+  // kapat }; tahsilatta tutar elle yazılmadıkça kalanı alır (kartta kalan × (1 + vade farkı)).
+  const [kaporaAdim, setKaporaAdim] = useState(false);
+  const [ak, setAk] = useState(null);
+  const [vazgecSor, setVazgecSor] = useState(false);
+  const [vazgecNot, setVazgecNot] = useState('');
   useEffect(() => { document.title = id + ' · Siemens Alsancak'; }, [id]);
   if (!t) return html`<${Bos} baslik="Teklif bulunamadı" metin=${id} />`;
   if (!(tumunuGorur(k) || t.sube === k.sube)) {
@@ -1009,6 +1022,8 @@ function TeklifDetay({ k, id, yeni }) {
   const toptanGor = toptanGorur(k);
   const sahibi = t.kullaniciId === k.id || yon;
   const gizli = musteriGizli(t, k);
+  // açık hesapta tahsilatı teklifi hazırlayan, yönetici ya da aynı şubeden biri girer (müşteri ödemeye geldiğinde mağazada kim varsa)
+  const subeden = sahibi || t.sube === k.sube;
   // otomatik red (geçen ayın fiyat listesi): link kapanır, düzenlenmez, onaylanmaz; kopyalanır, yönetici satışı yine kapatabilir
   const kilitli = durum === 'otomatik-red';
   const linkHazir = !['taslak', 'onay-bekliyor'].includes(t.durum) && !kilitli;
@@ -1046,32 +1061,60 @@ function TeklifDetay({ k, id, yeni }) {
   const parcaAc = () => {
     const once = t.odeme === 'parcali' && (t.parcalar || []).length >= 2;
     setParcalar(once
-      ? t.parcalar.map((p) => ({ tur: p.tur, yer: p.yer || '', taksit: Number(p.taksit) || null, program: p.program || '', metin: tutarMetni(Number(p.tutar) || 0), elle: true }))
+      ? t.parcalar.map((p) => ({ tur: p.tur, yer: p.yer || '', taksit: Number(p.taksit) || null, program: p.program || '', metin: tutarMetni(Number(p.tutar) || 0), elle: true,
+        ...(p.kapora ? { kapora: true } : {}), ...(p.tarih ? { tarih: p.tarih } : {}) }))
       : [{ tur: 'nakit', yer: '', taksit: null, program: '', metin: '', elle: false }, { tur: 'kart', yer: '', taksit: null, program: '', metin: '', elle: false }]);
     setParcaAdim(true);
   };
-  const odemeAc = (tur, kart = false, nakit = false, parca = false) => {
-    setKartAdim(kart); setKartN(null); setKartPr(''); setKartMetin(''); setNakitAdim(false); setParcaAdim(false);
+  // açık hesap: kapora adımı. Açık hesap düzeltilirken önceki kapora ve son ödeme günü gelir; yeni açık hesapta son gün bu ayın son günü
+  // (Şeref: kalanı ay içinde tamamlıyorlar)
+  const kaporaAc = () => {
+    const once = t.odeme === 'acik' ? kaporaParcasi(t) : null;
+    setAk({ tur: once ? once.tur : 'nakit', yer: (once && once.yer) || '', taksit: (once && Number(once.taksit)) || null, program: (once && once.program) || '',
+      metin: once ? tutarMetni(Number(once.tutar) || 0) : '', elle: true,
+      sonGun: t.odeme === 'acik' ? acikSonGun(t) : yerelGun(new Date(aySonu(new Date().toISOString()))) });
+    setKaporaAdim(true);
+  };
+  // tahsilat: tutar kalanı alır (elle yazılmadıkça); kalan bitince (2.000 TL'ye kadar kalan küsürat sayılabilir) hesap kapanır
+  const tahsilAc = () => {
+    setKartAdim(false); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false);
+    setAk({ tur: 'nakit', yer: '', taksit: null, program: '', metin: '', elle: false, kapat: true });
+    setOdemeSor('tahsil');
+  };
+  const odemeAc = (tur, kart = false, nakit = false, parca = false, kapora = false) => {
+    setKartAdim(kart); setKartN(null); setKartPr(''); setKartMetin(''); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false); setAk(null);
     if (nakit) nakitAc();
     if (parca) parcaAc();
+    if (kapora) kaporaAc();
     setOdemeSor(tur);
   };
-  const odemeKapat = () => { setOdemeSor(null); setKartAdim(false); setKartN(null); setNakitAdim(false); setParcaAdim(false); };
+  const odemeKapat = () => { setOdemeSor(null); setKartAdim(false); setKartN(null); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false); setAk(null); };
   // kart: { program, tutar, hesap } (kartla çekilen tutar ve taksit tablosuyla hesaplanan); nakit: { yer, tutar, hesap } (paranın
   // geldiği yer, alınan tutar, o anki teklif tutarı); parca: parçalı ödemenin parçaları. Ödeme şekli değişince öbürlerinin bilgileri silinir.
-  const odemeGir = (o, satis, taksit, kart, nakit, parca) => {
+  // acik: açık hesabın son ödeme günü ({ sonGun }); parca açık hesapta alınanlar (kapora + varsa tahsilatlar)
+  const odemeGir = (o, satis, taksit, kart, nakit, parca, acik) => {
     const bilgi = o === 'parcali' ? { odeme: o, parcalar: parca }
+      : o === 'acik' ? { odeme: o, parcalar: parca, acikHesap: { hesap: h.genel } }
       : { odeme: o, taksit, kartProgram: kart && kart.program, kartTutar: kart && kart.tutar, nakitYeri: nakit && nakit.yer, nakitTutar: nakit && nakit.tutar };
     const yazi = odemeYazi(bilgi, true);
     const ek = o === 'kart' ? kart : o === 'nakit' ? nakit : null;
     const olayYazi = yazi + (ek && ek.hesap > 0 && ek.tutar > 0 && Math.abs(ek.tutar - ek.hesap) >= 0.5 ? ` (${o === 'kart' ? 'hesaplanan' : 'teklif tutarı'} ${tl(ek.hesap)})` : '')
-      + (o === 'parcali' ? ` · toplam ${tlKurus(kurus(parca.reduce((a, p) => a + p.tutar, 0)))} (teklif tutarı ${tl(h.genel)})` : '');
-    const kisa = o === 'parcali' ? odemeYazi(bilgi) : yazi;
+      + (o === 'parcali' ? ` · toplam ${tlKurus(kurus(parca.reduce((a, p) => a + p.tutar, 0)))} (teklif tutarı ${tl(h.genel)})` : '')
+      + (o === 'acik' ? ` · son ödeme ${tarih(gunTarihi(acik.sonGun), { day: 'numeric', month: 'long' })} (teklif tutarı ${tl(h.genel)})` : '');
+    const kisa = o === 'parcali' || o === 'acik' ? odemeYazi(bilgi) : yazi;
     const yaz = (x) => {
+      const eskiOdeme = x.odeme;
+      const eskiAcik = x.acikHesap;
       x.odeme = o;
       delete x.taksit; delete x.kartProgram; delete x.kartTutar; delete x.kartHesap; delete x.nakitYeri; delete x.nakitTutar; delete x.nakitHesap;
-      delete x.parcalar; delete x.parcaliHesap;
-      if (o === 'parcali') { x.parcalar = parca; x.parcaliHesap = h.genel; return; }
+      delete x.parcalar; delete x.parcaliHesap; delete x.acikHesap;
+      if (o === 'acik') {
+        x.parcalar = parca;
+        x.acikHesap = { acilis: (eskiOdeme === 'acik' && eskiAcik && eskiAcik.acilis) || new Date().toISOString(), sonGun: acik.sonGun, hesap: h.genel };
+        return;
+      }
+      // kapanmış açık hesabın parçaları düzeltilirse kaporalı satış bilgisi kalır
+      if (o === 'parcali') { x.parcalar = parca; x.parcaliHesap = h.genel; if (eskiAcik && eskiAcik.kapanis) x.acikHesap = eskiAcik; return; }
       if (o === 'nakit' && nakit) {
         if (nakit.yer) x.nakitYeri = nakit.yer;
         if (nakit.tutar > 0) { x.nakitTutar = nakit.tutar; if (nakit.hesap > 0) x.nakitHesap = nakit.hesap; }
@@ -1082,8 +1125,8 @@ function TeklifDetay({ k, id, yeni }) {
       if (kart && kart.program) x.kartProgram = kart.program;
       if (kart && kart.tutar > 0) { x.kartTutar = kart.tutar; if (kart.hesap > 0) x.kartHesap = kart.hesap; }
     };
-    if (satis) guncelle((x) => { x.durum = 'onaylandi'; yaz(x); }, `Satış kapandı: müşteri onayladı · ${olayYazi}`);
-    else guncelle(yaz, `${t.odeme ? 'Ödeme şekli değiştirildi' : 'Ödeme şekli girildi'}: ${olayYazi}`);
+    if (satis) guncelle((x) => { x.durum = 'onaylandi'; yaz(x); }, `Satış kapandı: ${o === 'acik' ? 'müşteri kapora bıraktı' : 'müşteri onayladı'} · ${olayYazi}`);
+    else guncelle(yaz, `${t.odeme === 'acik' && o === 'acik' ? 'Açık hesap düzeltildi' : t.odeme ? 'Ödeme şekli değiştirildi' : 'Ödeme şekli girildi'}: ${olayYazi}`);
     odemeKapat();
     toast(satis ? `Satış kapandı · ${kisa}` : `Ödeme şekli kaydedildi: ${kisa}`);
   };
@@ -1166,9 +1209,10 @@ function TeklifDetay({ k, id, yeni }) {
   const parcaSil = (i) => { if (parcalar.length > 2) setParcalar(parcalar.filter((_, j) => j !== i)); };
   const parcaKaydet = () => {
     if (!parcaAdim || parcaHata) return;
-    odemeGir('parcali', odemeSor === 'satis', null, null, null, parcaHesap.map((x) => (x.tur === 'nakit'
+    odemeGir('parcali', odemeSor === 'satis', null, null, null, parcaHesap.map((x) => ({ ...(x.tur === 'nakit'
       ? { tur: 'nakit', yer: x.yer, tutar: kurus(x.sayi) }
-      : { tur: 'kart', taksit: x.taksit, ...(x.taksit > 1 && x.program ? { program: x.program } : {}), tutar: kurus(x.sayi), pesin: kurus(x.pesin) })));
+      : { tur: 'kart', taksit: x.taksit, ...(x.taksit > 1 && x.program ? { program: x.program } : {}), tutar: kurus(x.sayi), pesin: kurus(x.pesin) }),
+    ...(x.kapora ? { kapora: true } : {}), ...(x.tarih ? { tarih: x.tarih } : {}) })));
   };
   // parçanın altındaki not: kalanı aldıysa ne kadar kaldığı, kartta vade farkı, peşin karşılığı ve aylık taksit
   const parcaNot = (x) => {
@@ -1178,7 +1222,108 @@ function TeklifDetay({ k, id, yeni }) {
       !x.oto && x.pesin > 0 ? `peşin karşılığı ${tlKurus(kurus(x.pesin))}` : '',
       x.taksit > 1 && x.sayi > 0 ? `aylık ${tlKurus(kurus(x.sayi / x.taksit))}` : ''].filter(Boolean).join(' · ');
   };
-  const odemeDugmeleri = () => Object.entries(ODEMELER).map(([o, ad]) => html`<button class="btn" onClick=${() => odemeAc('odeme', o === 'kart', o === 'nakit', o === 'parcali')}><${Ikon} ad=${o} boyut=${15} />${ad}…</button>`);
+  // ---- açık hesap: kapora ve tahsilat girdisi (ak) ----
+  const gunYaz = (iso) => tarih(iso, { day: 'numeric', month: 'long' });
+  const bugunGun = yerelGun(new Date());
+  const akOran = !ak ? NaN : ak.tur === 'nakit' ? 0 : kartOrani(ak.taksit, ak.program);
+  const acikSimdi = t.odeme === 'acik' ? acikKalan(t, h.genel) : h.genel; // tahsilattan önceki kalan (peşin)
+  // tahsilatta tutar elle yazılmadıkça kalanı alır: nakitte kalan, kartta kalan × (1 + vade farkı)
+  const akOto = odemeSor === 'tahsil' && ak && !ak.elle
+    ? (acikSimdi > 0 && Number.isFinite(akOran) ? (ak.tur === 'nakit' ? acikSimdi : Math.round(acikSimdi * (1 + akOran))) : 0) : null;
+  const akMetin = !ak ? '' : akOto != null ? (akOto > 0 ? tutarMetni(akOto) : '') : ak.metin;
+  const akSayi = akMetin.trim() ? sayiOku(akMetin) : NaN;
+  const akPesin = akSayi > 0 && Number.isFinite(akOran) ? kurus(akSayi / (1 + akOran)) : 0;
+  const akDegis = (alan) => setAk((a) => ({ ...a, ...alan }));
+  const akTur = (tur) => akDegis(tur === 'nakit' ? { tur, taksit: null, program: '' } : { tur, yer: '' });
+  const akTaksit = (n) => akDegis({ taksit: n, program: n > 1 && ak && kartProgramlari(n).some((p) => p.ad === ak.program) ? ak.program : '' });
+  const akHataTur = () => {
+    if (ak.tur === 'nakit' && !ak.yer) return 'Paranın geldiği yeri seçin';
+    if (ak.tur === 'kart' && !ak.taksit) return 'Tek çekim mi, kaç taksit mi seçin';
+    if (ak.tur === 'kart' && !Number.isFinite(akOran)) return 'Kartı seçin';
+    if (!(akSayi > 0)) return 'Tutarı rakamla yazın';
+    return '';
+  };
+  // parça biçimi parçalı ödemedeki gibi: nakitte yer, kartta taksit, program, kartla çekilen tutar ve peşin karşılığı
+  const akParca = () => (ak.tur === 'nakit'
+    ? { tur: 'nakit', yer: ak.yer, tutar: kurus(akSayi) }
+    : { tur: 'kart', taksit: ak.taksit, ...(ak.taksit > 1 && ak.program ? { program: ak.program } : {}), tutar: kurus(akSayi), pesin: akPesin });
+  // kapora: düzeltilirken sonraki tahsilatlar kalır; kapora (ve tahsilatlar) teklif tutarını karşılıyorsa açık hesap olmaz
+  const kaporaSonrasi = t.odeme === 'acik' ? (t.parcalar || []).filter((p) => p && !p.kapora && Number(p.tutar) > 0) : [];
+  const kaporaSonrasiPesin = kurus(kaporaSonrasi.reduce((a, p) => a + pesinKarsiligi(p), 0));
+  const kaporaKalan = kurus(h.genel - akPesin - kaporaSonrasiPesin);
+  const kaporaHata = !kaporaAdim || !ak ? '' : akHataTur()
+    || (kaporaKalan < 0.5 ? 'Kapora teklif tutarını karşılıyor; tamamı ödendiyse geri dönüp nakit, kart ya da parçalı ödemeyi seçin'
+      : !/^\d{4}-\d{2}-\d{2}$/.test(ak.sonGun || '') ? 'Kalanın son ödeme gününü seçin'
+      : t.odeme !== 'acik' && ak.sonGun < bugunGun ? 'Son ödeme günü bugünden önce olamaz' : '');
+  const kaporaKaydet = () => {
+    if (!kaporaAdim || kaporaHata) return;
+    const eski = t.odeme === 'acik' ? kaporaParcasi(t) : null;
+    odemeGir('acik', odemeSor === 'satis', null, null, null,
+      [{ ...akParca(), kapora: true, tarih: (eski && eski.tarih) || new Date().toISOString() }, ...kaporaSonrasi], { sonGun: ak.sonGun });
+  };
+  // tahsilat: kalan 0,5 TL'nin altına inerse hesap kapanır; 2.000 TL'ye kadar kalan küsürat sayılıp kapatılabilir (kutucuk)
+  const tahsilSonra = kurus(acikSimdi - akPesin);
+  const tahsilKusurat = tahsilSonra > 0.5 && tahsilSonra <= NAKIT_OYNAMA + 1e-9;
+  const tahsilKapanir = odemeSor === 'tahsil' && !!ak && akPesin > 0 && (tahsilSonra <= 0.5 || (tahsilKusurat && !!ak.kapat));
+  const tahsilHata = odemeSor !== 'tahsil' || !ak ? '' : akHataTur()
+    || (-tahsilSonra > NAKIT_OYNAMA + 1e-9 ? `Kalandan en çok ${tl(NAKIT_OYNAMA)} fazla alınabilir (kalan ${tlKurus(acikSimdi)} peşin)` : '');
+  // kapanınca ödeme parçalı olur (kapora + tahsilatlar), açık hesap bilgisi kapanış tarihiyle kalır
+  const tahsilKaydet = () => {
+    if (odemeSor !== 'tahsil' || tahsilHata) return;
+    const p = { ...akParca(), tarih: new Date().toISOString() };
+    const yazi = parcaYazi(p, true);
+    if (tahsilKapanir) {
+      const toplam = kurus([...(t.parcalar || []), p].reduce((a, x) => a + (Number(x && x.tutar) || 0), 0));
+      guncelle((x) => {
+        x.parcalar = [...(x.parcalar || []), p];
+        x.odeme = 'parcali'; x.parcaliHesap = h.genel;
+        x.acikHesap = { ...(x.acikHesap || {}), kapanis: p.tarih };
+      }, `Açık hesap kapandı: tahsilat ${yazi}${tahsilSonra > 0.5 ? ` · kalan ${tlKurus(tahsilSonra)} küsürat sayıldı` : ''} · toplam alınan ${tlKurus(toplam)} (teklif tutarı ${tl(h.genel)})`);
+      toast('Açık hesap kapandı · satış tamamlandı');
+    } else {
+      guncelle((x) => { x.parcalar = [...(x.parcalar || []), p]; }, `Tahsilat: ${yazi} · kalan ${tlKurus(tahsilSonra)}`);
+      toast(`Tahsilat kaydedildi · kalan ${tlKurus(tahsilSonra)}`);
+    }
+    odemeKapat();
+  };
+  // müşteri vazgeçti: teklif reddedilir, satışlardan çıkar; alınan kapora kayıtta kalır (iadesi mağazanın işi, nota yazılır)
+  const vazgecKaydet = () => {
+    const not = vazgecNot.trim();
+    guncelle((x) => { x.durum = 'reddedildi'; x.acikHesap = { ...(x.acikHesap || {}), iptal: new Date().toISOString(), ...(not ? { iptalNot: not } : {}) }; },
+      `Açık hesap iptal edildi: müşteri vazgeçti${not ? ' · ' + not : ''}`);
+    setVazgecSor(false); setVazgecNot('');
+    toast('Açık hesap iptal edildi');
+  };
+  const akNot = () => {
+    if (!ak) return '';
+    const oto = akOto != null && akOto > 0;
+    if (ak.tur === 'nakit') return oto ? 'kalan tutar' : '';
+    if (!ak.taksit || !Number.isFinite(akOran)) return '';
+    return [oto ? `kalan ${tlKurus(acikSimdi)} peşin + vade farkı ${oranYaz(akOran)}` : `vade farkı ${oranYaz(akOran)}`,
+      !oto && akPesin > 0 ? `peşin karşılığı ${tlKurus(akPesin)}` : '',
+      ak.taksit > 1 && akSayi > 0 ? `aylık ${tlKurus(kurus(akSayi / ak.taksit))}` : ''].filter(Boolean).join(' · ');
+  };
+  // kapora ve tahsilat girdisi: tür (nakit / havale ya da kart), yer ya da taksit ve kart, tutar
+  const akGirdi = (baslik, tutarAd, kaydet) => html`<div class="kart-adim-bas"><b>${baslik}</b><small>Nakit ya da havaleyse paranın geldiği yer, kartlaysa taksit</small></div>
+    <div class="parca ak-parca">
+      <div class="parca-bas"><div class="parca-tur" role="radiogroup" aria-label="Ödeme türü">${[['nakit', 'Nakit / havale'], ['kart', 'Kredi kartı']].map(([tr, ad]) => html`<button key=${tr} type="button" role="radio" aria-checked=${ak.tur === tr} class=${ak.tur === tr ? 'secili' : ''} onClick=${() => akTur(tr)}><${Ikon} ad=${tr} boyut=${14} />${ad}</button>`)}</div></div>
+      <div class="parca-satir">
+        ${ak.tur === 'nakit'
+          ? html`<select aria-label="Paranın geldiği yer" value=${ak.yer} onChange=${(e) => akDegis({ yer: e.currentTarget.value })}>
+              <option value="">Para nereye geldi?</option>${NAKIT_YERLERI.map((y, j) => html`<option key=${y} value=${y}>${j === 0 ? y + ' (nakit)' : y + ' (havale / EFT)'}</option>`)}</select>`
+          : html`<select aria-label="Tek çekim ya da taksit sayısı" value=${ak.taksit || ''} onChange=${(e) => akTaksit(Number(e.currentTarget.value) || null)}>
+              <option value="">Tek çekim mi, kaç taksit?</option>${TAKSIT_SAYILARI.map((n) => html`<option key=${n} value=${n}>${n > 1 ? n + ' taksit' : 'Tek çekim'}</option>`)}</select>
+            ${ak.taksit > 1 && kartProgramlari(ak.taksit).length ? html`<select aria-label="Kart programı" value=${ak.program} onChange=${(e) => akDegis({ program: e.currentTarget.value })}>
+              <option value="">Hangi kartla?</option>${kartProgramlari(ak.taksit).map((pr) => html`<option key=${pr.ad} value=${pr.ad}>${pr.ad} · vade farkı ${oranYaz(pr.oranlar[ak.taksit])}</option>`)}</select>` : null}`}
+        <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label=${tutarAd} placeholder=${tutarAd} value=${akMetin}
+          onInput=${(e) => { const v = e.currentTarget.value; akDegis({ metin: v, elle: odemeSor !== 'tahsil' || v.trim() !== '' }); }} onKeyDown=${(e) => { if (e.key === 'Enter') kaydet(); }} /><b>TL</b></span>
+      </div>
+      ${((n) => n && html`<small class="parca-not">${n}</small>`)(akNot())}
+    </div>`;
+  const kapora = kaporaParcasi(t);
+  const tahsilatlar = (t.parcalar || []).filter((p) => p && !p.kapora && Number(p.tutar) > 0);
+  const acikGun = durum === 'acik-hesap' ? acikGunFarki(t) : 0;
+  const odemeDugmeleri = () => Object.entries(ODEMELER).map(([o, ad]) => html`<button class="btn" onClick=${() => odemeAc('odeme', o === 'kart', o === 'nakit', o === 'parcali', o === 'acik')}><${Ikon} ad=${o} boyut=${15} />${ad}…</button>`);
   const satisAn = satisTarihi(t);
   return html`<div>
     <a class="geri" href="#/teklifler"><${Ikon} ad="sol" boyut=${16} />Teklifler</a>
@@ -1230,8 +1375,18 @@ function TeklifDetay({ k, id, yeni }) {
         ? html`<div class="serit amber"><${Ikon} ad="kart" /><div><b>Teklif onaylandı · ödeme şekli girilmedi</b>
           <small>Onay ${once(satisAn)}. Müşteri nasıl ödedi? Ay sonuna kadar girilmezse sipariş raporda tamamlanmayanlara düşer.</small>
           ${sahibi ? html`<div class="eylem">${odemeDugmeleri()}</div>` : null}</div></div>`
-        : html`<div class="serit yesil"><${Ikon} ad="onay" /><div><b>${t.odeme ? `Satış tamamlandı · ${odemeYazi(t, true)}` : 'Teklif onaylandı'}</b><small>${once(satisAn)}</small>
+        : durum === 'acik-hesap'
+        ? html`<div class="serit mor"><${Ikon} ad="acik" /><div><b>Açık hesap · kalan ${tlKurus(acikKalan(t, h.genel))}</b>
+          <small>${kapora ? `Kapora ${parcaYazi({ ...kapora, kapora: false }, true)}${kapora.tarih ? ` · ${gunYaz(kapora.tarih)}` : ''} · fiyat sabitlendi.` : 'Fiyat sabitlendi.'} Kalanın son ödeme günü ${gunYaz(gunTarihi(acikSonGun(t)))}${acikGun > 0 ? ` (${acikGun} gün kaldı)` : acikGun === 0 ? ' (bugün)' : ''}.</small>
+          ${tahsilatlar.map((p, i) => html`<small key=${i}>Tahsilat: ${parcaYazi(p, true)}${p.tarih ? ` · ${gunYaz(p.tarih)}` : ''}</small>`)}
+          ${acikGun < 0 ? html`<small class="gecikme">Son ödeme günü ${-acikGun} gün önce geçti. Kalan ödendiyse tahsilatı girin; müşteri vazgeçtiyse hesabı kapatın.</small>` : null}
+          ${subeden ? html`<div class="eylem"><button class="btn btn-ana" onClick=${tahsilAc}><${Ikon} ad="nakit" boyut=${15} />Tahsilat gir</button>
+            ${sahibi ? html`<button class="btn" onClick=${() => odemeAc('odeme', false, false, false, true)}><${Ikon} ad="kalem" boyut=${15} />Kaporayı düzenle</button>
+            <button class="btn" onClick=${() => setVazgecSor(true)}>Müşteri vazgeçti</button>` : null}</div>` : null}</div></div>`
+        : html`<div class="serit yesil"><${Ikon} ad="onay" /><div><b>${t.odeme ? `Satış tamamlandı · ${odemeYazi(t, true)}` : 'Teklif onaylandı'}</b><small>${once(satisAn)}${t.acikHesap && t.acikHesap.kapanis ? ` · açık hesap ${gunYaz(t.acikHesap.kapanis)} kapandı` : ''}</small>
           ${sahibi && t.odeme ? html`<div class="eylem"><button class="btn btn-mini" onClick=${() => odemeAc('odeme')}>Ödeme şeklini değiştir</button></div>` : null}</div></div>`}
+    ${t.durum === 'reddedildi' && t.acikHesap && t.acikHesap.iptal ? html`<div class="serit gri"><${Ikon} ad="acik" /><div><b>Açık hesap iptal edildi · müşteri vazgeçti</b>
+      <small>${gunYaz(t.acikHesap.iptal)}${(t.parcalar || []).length ? ` · alınan: ${(t.parcalar || []).filter((p) => p && Number(p.tutar) > 0).map((p) => parcaYazi(p, true)).join(' + ')}` : ''}${t.acikHesap.iptalNot ? ` · not: ${t.acikHesap.iptalNot}` : ''}</small></div></div>` : null}
 
     <div class="detay-izgara">
       <section class="kart">
@@ -1266,8 +1421,10 @@ function TeklifDetay({ k, id, yeni }) {
         <section class="kart"><div class="kart-govde" style="display:grid;gap:12px">
           <div style="display:flex;justify-content:space-between;align-items:center"><b>Durum</b><${Durum} t=${t} /></div>
           <div class="yetki-not"><${Ikon} ad="takvim" boyut=${14} />${kilitli ? `Fiyat listesi ${tarih(aySonu(t.olusturma), { day: 'numeric', month: 'long' })} gecesi değişti` : `${tarih(t.gecerlilik)} tarihine kadar geçerli${kalan >= 0 ? ` · ${kalan} gün kaldı` : ''}`}</div>
-          ${t.odeme === 'parcali' ? html`<div class="yetki-not parcali-not"><${Ikon} ad="parcali" boyut=${14} /><div>Ödeme: ${ODEMELER.parcali} · toplam ${tlKurus(satisTutari(t, h.genel))}
-            <ul class="parca-liste">${odemeParcalari(t, h.genel).map((p, i) => html`<li key=${i}>${parcaYazi(p, true)}${p.tur === 'kart' && p.taksit > 1 ? ` · aylık ${tlKurus(kurus(p.tutar / p.taksit))}` : ''}</li>`)}</ul></div></div>`
+          ${t.odeme === 'acik' ? (durum === 'acik-hesap' ? html`<div class="yetki-not parcali-not"><${Ikon} ad="acik" boyut=${14} /><div>Ödeme: açık hesap · kalan ${tlKurus(acikKalan(t, h.genel))} · son ödeme ${gunYaz(gunTarihi(acikSonGun(t)))}
+            <ul class="parca-liste">${(t.parcalar || []).filter((p) => p && Number(p.tutar) > 0).map((p, i) => html`<li key=${i}>${parcaYazi(p, true)}${p.tarih ? ` · ${gunYaz(p.tarih)}` : ''}</li>`)}</ul></div></div>` : null)
+            : t.odeme === 'parcali' ? html`<div class="yetki-not parcali-not"><${Ikon} ad="parcali" boyut=${14} /><div>Ödeme: ${ODEMELER.parcali} · toplam ${tlKurus(satisTutari(t, h.genel))}
+            <ul class="parca-liste">${odemeParcalari(t, h.genel).map((p, i) => html`<li key=${i}>${parcaYazi(p, true)}${p.tur === 'kart' && p.taksit > 1 ? ` · aylık ${tlKurus(kurus(p.tutar / p.taksit))}` : ''}${p.tarih ? ` · ${gunYaz(p.tarih)}` : ''}</li>`)}</ul></div></div>`
             : t.odeme ? html`<div class="yetki-not"><${Ikon} ad=${t.odeme} boyut=${14} />Ödeme: ${odemeYazi(t, true)}${t.taksit > 1 && t.kartTutar > 0 ? ` · aylık ${tlKurus(Math.round((t.kartTutar / t.taksit) * 100) / 100)}` : ''}</div>` : null}
           ${t.notMusteri ? html`<div class="ipucu" style="margin:0"><b>Müşteriye not:</b> ${t.notMusteri}</div>` : null}
           ${sahibi && ['gonderildi', 'goruldu', 'suresi-doldu'].includes(durum) ? html`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
@@ -1283,15 +1440,47 @@ function TeklifDetay({ k, id, yeni }) {
     ${silSor ? html`<${Modal} baslik=${t.no + ' silinsin mi?'} alt=${gizli ? t.sube + ' şubesinin teklifi' : `${t.musteri.ad} · ${tl(h.genel)}`} kapat=${() => setSilSor(false)}
       alttaki=${html`<button class="btn" onClick=${() => setSilSor(false)}>Vazgeç</button><button class="btn btn-tehlike" onClick=${sil}><${Ikon} ad="cop" boyut=${15} />Kalıcı olarak sil</button>`}>
       <p class="soluk">Teklif, müşteri bilgisi ve geçmişi bütün kullanıcılardan kalıcı olarak silinir; geri alınamaz. Müşteriye gönderilen link "Teklif bulunamadı" der. Raporlarda da görünmez.</p><//>` : null}
-    ${odemeSor ? html`<${Modal} baslik=${kartAdim ? 'Kredi kartı' : nakitAdim ? 'Nakit / havale' : parcaAdim ? 'Parçalı ödeme' : odemeSor === 'satis' ? 'Satış oldu' : 'Ödeme şekli'}
-      alt=${`${gizli ? t.sube + ' şubesinin teklifi' : t.musteri.ad} · ${kartAdim ? 'peşin ' : nakitAdim || parcaAdim ? 'teklif ' : ''}${tl(h.genel)} · ${nakitAdim ? 'alınan tutar ve paranın geldiği yer' : parcaAdim ? 'her parçanın tutarı ve nereye ödendiği' : !kartAdim ? 'müşteri nasıl ödedi?' : !kartN ? 'tek çekim mi, kaç taksit?' : kartN > 1 ? kartN + ' taksit' : 'tek çekim'}`} kapat=${odemeKapat}
-      alttaki=${parcaAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => setParcaAdim(false)}><${Ikon} ad="sol" boyut=${15} />Geri</button>
+    ${vazgecSor ? html`<${Modal} baslik="Müşteri vazgeçti mi?" alt=${`${gizli ? t.sube + ' şubesinin teklifi' : t.musteri.ad} · açık hesap · kalan ${tlKurus(acikKalan(t, h.genel))}`} kapat=${() => setVazgecSor(false)}
+      alttaki=${html`<button class="btn" onClick=${() => setVazgecSor(false)}>Hayır, açık kalsın</button><button class="btn btn-tehlike" onClick=${vazgecKaydet}>Açık hesabı iptal et</button>`}>
+      <p class="soluk">Teklif reddedilir, satışlardan ve açık hesaplardan çıkar; fiyat sabitlemesi biter. Alınan kapora${kapora ? ` (${parcaYazi({ ...kapora, kapora: false }, true)})` : ''} kayıtta kalır; iade edildiyse ya da kaldıysa nota yazın.</p>
+      <textarea class="girdi" rows="3" style="width:100%;margin-top:10px" placeholder="Not (isteğe bağlı): ör. kapora iade edildi" value=${vazgecNot} onInput=${(e) => setVazgecNot(e.target.value)}></textarea><//>` : null}
+    ${odemeSor ? html`<${Modal} baslik=${odemeSor === 'tahsil' ? 'Tahsilat' : kaporaAdim ? 'Açık hesap · kapora' : kartAdim ? 'Kredi kartı' : nakitAdim ? 'Nakit / havale' : parcaAdim ? 'Parçalı ödeme' : odemeSor === 'satis' ? 'Satış oldu' : 'Ödeme şekli'}
+      alt=${`${gizli ? t.sube + ' şubesinin teklifi' : t.musteri.ad} · ${odemeSor === 'tahsil' ? `açık hesap · kalan ${tlKurus(acikSimdi)} peşin`
+        : kaporaAdim ? `teklif ${tl(h.genel)} · kaporanın tutarı ve nasıl alındığı`
+        : `${kartAdim ? 'peşin ' : nakitAdim || parcaAdim ? 'teklif ' : ''}${tl(h.genel)} · ${nakitAdim ? 'alınan tutar ve paranın geldiği yer' : parcaAdim ? 'her parçanın tutarı ve nereye ödendiği' : !kartAdim ? 'müşteri nasıl ödedi?' : !kartN ? 'tek çekim mi, kaç taksit?' : kartN > 1 ? kartN + ' taksit' : 'tek çekim'}`}`} kapat=${odemeKapat}
+      alttaki=${odemeSor === 'tahsil' ? html`<button class="btn" style="margin-right:auto" onClick=${odemeKapat}>Vazgeç</button>
+        <button class="btn btn-ana" disabled=${!!tahsilHata} title=${tahsilHata} onClick=${tahsilKaydet}><${Ikon} ad="onay" boyut=${15} />${tahsilKapanir ? 'Kaydet, hesabı kapat' : 'Tahsilatı kaydet'}</button>`
+        : kaporaAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => setKaporaAdim(false)}><${Ikon} ad="sol" boyut=${15} />Geri</button>
+        <button class="btn btn-ana" disabled=${!!kaporaHata} title=${kaporaHata} onClick=${kaporaKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>`
+        : parcaAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => setParcaAdim(false)}><${Ikon} ad="sol" boyut=${15} />Geri</button>
         <button class="btn btn-ana" disabled=${!!parcaHata} title=${parcaHata} onClick=${parcaKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>`
         : nakitAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => setNakitAdim(false)}><${Ikon} ad="sol" boyut=${15} />Geri</button>
         <button class="btn btn-ana" disabled=${!!nakitHata || !nakitYer} title=${nakitYer ? '' : 'Önce paranın geldiği yeri seçin'} onClick=${nakitKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>`
         : kartAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => (kartN ? setKartN(null) : setKartAdim(false))}><${Ikon} ad="sol" boyut=${15} />Geri</button>
         ${kartN ? html`<button class="btn btn-ana" disabled=${!!kartHata} onClick=${kartKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>` : null}` : null}>
-      ${parcaAdim
+      ${odemeSor === 'tahsil' && ak
+        ? html`${akGirdi('Ödeme nasıl alındı?', 'Alınan tutar', tahsilKaydet)}
+          <div class="parca-ozet">
+            <div><span>Kalan (peşin)</span><b>${tlKurus(acikSimdi)}</b></div>
+            <div><span>${ak.tur === 'kart' ? 'Bu tahsilat (peşin karşılığı)' : 'Bu tahsilat'}</span><b>${tlKurus(akPesin)}</b></div>
+            <div class="toplam"><span>${tahsilKapanir ? 'Hesap kapanır' : 'Sonra kalan'}<small>${tahsilKapanir ? 'satış tamamlanır' : `son ödeme ${gunYaz(gunTarihi(acikSonGun(t)))}`}</small></span><b>${tlKurus(Math.max(0, tahsilSonra))}</b></div>
+          </div>
+          ${tahsilKusurat && akPesin > 0 ? html`<label class="ak-kapat"><input type="checkbox" checked=${!!ak.kapat} onChange=${(e) => akDegis({ kapat: e.currentTarget.checked })} /><span>Hesabı kapat · kalan ${tlKurus(tahsilSonra)} küsürat sayılır</span></label>` : null}
+          <small class=${'kart-not' + (tahsilHata ? ' hata' : '')}>${tahsilHata || (tahsilKapanir ? 'Kayıtla açık hesap kapanır; ödeme kapora ve tahsilatlarla parçalı olarak yazar.' : 'Hesap açık kalır; kalan ödendikçe yeni tahsilat girilir.')}</small>
+          <p class="ipucu" style="margin-top:14px">Tutar kalanı kendiliğinden alır; kartta kalana vade farkı eklenir, küsüratı elle düzeltebilirsiniz. Kalandan az alınırsa hesap açık kalır. Raporda tahsilat kendi ödeme kutusunda (nakit / havale, tek çekim, taksitli) sayılır.</p>`
+        : kaporaAdim && ak
+        ? html`${akGirdi('Kapora nasıl alındı?', ak.tur === 'kart' ? 'Kartla çekilen kapora' : 'Kapora tutarı', kaporaKaydet)}
+          <label class="kart-girdi-satir ak-gun"><span><b>Kalan ne zamana kadar ödenecek?</b><small>Önerilen: ayın son günü</small></span>
+            <input type="date" class="girdi" aria-label="Kalanın son ödeme günü" value=${ak.sonGun} min=${t.odeme === 'acik' ? undefined : bugunGun} onInput=${(e) => akDegis({ sonGun: e.currentTarget.value })} /></label>
+          <div class="parca-ozet">
+            <div><span>Teklif tutarı (fiyat sabitlenir)</span><b>${tl(h.genel)}</b></div>
+            <div><span>${ak.tur === 'kart' ? 'Kapora (peşin karşılığı)' : 'Kapora'}</span><b>${tlKurus(akPesin)}</b></div>
+            ${kaporaSonrasi.length ? html`<div><span>Sonraki tahsilatlar (peşin)</span><b>${tlKurus(kaporaSonrasiPesin)}</b></div>` : null}
+            <div class="toplam"><span>Kalan<small>peşin${/^\d{4}-\d{2}-\d{2}$/.test(ak.sonGun || '') ? ` · ${gunYaz(gunTarihi(ak.sonGun))} tarihine kadar` : ''}</small></span><b>${tlKurus(Math.max(0, kaporaKalan))}</b></div>
+          </div>
+          <small class=${'kart-not' + (kaporaHata ? ' hata' : '')}>${kaporaHata || (odemeSor === 'satis' ? 'Kayıtla satış kapanır, fiyat sabitlenir; teklif ay sonunda otomatik reddolmaz.' : 'Fiyat sabit kalır; teklif ay sonunda otomatik reddolmaz.')}</small>
+          <p class="ipucu" style="margin-top:14px">Kalan ödendikçe teklif sayfasındaki <b>Tahsilat gir</b> düğmesiyle girilir (aynı şubeden herkes girebilir). Kalan bitince hesap kapanır, ödeme parçalı olarak yazar. Raporlarda <b>Açık hesap</b> kutusunda görünür; kartla alınan kaporada vade farkı peşin karşılığından düşülür.</p>`
+        : parcaAdim
         ? html`<div class="parcalar">${parcaHesap.map((x, i) => html`<div class="parca" key=${i}>
             <div class="parca-bas"><b>${i + 1}. parça</b>
               <div class="parca-tur" role="radiogroup" aria-label=${`${i + 1}. parçanın ödeme türü`}>${[['nakit', 'Nakit / havale'], ['kart', 'Kredi kartı']].map(([tr, ad]) => html`<button key=${tr} type="button" role="radio" aria-checked=${x.tur === tr} class=${x.tur === tr ? 'secili' : ''} onClick=${() => parcaTur(i, tr)}><${Ikon} ad=${tr} boyut=${14} />${ad}</button>`)}</div>
@@ -1340,9 +1529,9 @@ function TeklifDetay({ k, id, yeni }) {
               <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label="Kartla çekilen tutar" value=${kartMetin} onInput=${(e) => setKartMetin(e.currentTarget.value)} onKeyDown=${(e) => { if (e.key === 'Enter') kartKaydet(); }} /><b>TL</b></span></label>
             <small class=${'kart-not' + (kartHata ? ' hata' : '')}>${kartHata || [kartHes > 0 ? `Hesaplanan ${tl(kartHes)}${Math.abs(kartFark) >= 0.5 ? ` · fark ${kartFark > 0 ? '+' : '−'}${tlKurus(Math.abs(kartFark))}` : ''}` : '', kartN > 1 && kartSayi > 0 ? `aylık ${tlKurus(Math.round((kartSayi / kartN) * 100) / 100)}` : ''].filter(Boolean).join(' · ')}</small>` : null}
           <p class="ipucu" style="margin-top:14px">Hesaplanan tutardan en çok ${tl(KART_OYNAMA)} oynanabilir. Raporda satış tutarı olarak kartla çekilen bu tutar yazar.</p>`
-        : html`<div class="secim-kutu odeme-secim">${Object.entries(ODEMELER).map(([o, ad]) => html`<button class=${'secim' + (o === 'parcali' ? ' parcali' : '') + (t.odeme === o ? ' secili' : '')} onClick=${() => (o === 'kart' ? setKartAdim(true) : o === 'parcali' ? parcaAc() : nakitAc())}>
-            <b><${Ikon} ad=${o} boyut=${18} />${ad}</b><small>${o === 'kart' ? 'Taksit sayısı ve kartla çekilen tutar sonraki adımda' : o === 'parcali' ? 'Bir kısmı nakit, bir kısmı kartla (ya da iki kartla); her parçanın tutarı sonraki adımda' : 'Alınan tutar ve paranın geldiği yer (mağaza kasa ya da banka) sonraki adımda'}</small></button>`)}</div>
-          <p class="ipucu" style="margin-top:12px">Satış raporda ödeme şekliyle görünür.</p>`}
+        : html`<div class="secim-kutu odeme-secim">${Object.entries(ODEMELER).map(([o, ad]) => html`<button class=${'secim' + (o === 'parcali' || o === 'acik' ? ' ' + o : '') + (t.odeme === o ? ' secili' : '')} onClick=${() => (o === 'kart' ? setKartAdim(true) : o === 'parcali' ? parcaAc() : o === 'acik' ? kaporaAc() : nakitAc())}>
+            <b><${Ikon} ad=${o} boyut=${18} />${ad}</b><small>${o === 'kart' ? 'Taksit sayısı ve kartla çekilen tutar sonraki adımda' : o === 'parcali' ? 'Bir kısmı nakit, bir kısmı kartla (ya da iki kartla); her parçanın tutarı sonraki adımda' : o === 'acik' ? 'Müşteri fiyatı sabitlemek için kapora bıraktı, kalanı sonra (ay içinde) ödeyecek; kaporanın tutarı ve nasıl alındığı sonraki adımda' : 'Alınan tutar ve paranın geldiği yer (mağaza kasa ya da banka) sonraki adımda'}</small></button>`)}</div>
+          <p class="ipucu" style="margin-top:12px">Satış raporda ödeme şekliyle görünür; açık hesaplar raporda ayrıca listelenir.</p>`}
     <//>` : null}
   </div>`;
 }
@@ -1360,14 +1549,15 @@ function Teklifler({ k }) {
     hepsi: ['Tümü', () => true],
     acik: ['Müşteride', (t) => ['gonderildi', 'goruldu'].includes(gercekDurum(t))],
     onay: ['Onay bekliyor', (t) => gercekDurum(t) === 'onay-bekliyor'],
-    onaylandi: ['Onaylandı', (t) => gercekDurum(t) === 'onaylandi'],
+    onaylandi: ['Onaylandı', (t) => satisMi(t)],
+    acikhesap: ['Açık hesap', (t) => gercekDurum(t) === 'acik-hesap'],
     tamamlanmadi: ['Tamamlanmayan', (t) => gercekDurum(t) === 'tamamlanmadi'],
     red: ['Otomatik red', (t) => gercekDurum(t) === 'otomatik-red'],
     cakisma: ['Çakışmalı', (t) => !!(t.cakisma && t.cakisma.var)],
     taslak: ['Taslak', (t) => gercekDurum(t) === 'taslak'],
   };
-  // "Tamamlanmayan" ve "Otomatik red" kutucukları yalnız kaydı varsa görünür
-  const gorunenF = Object.entries(F).filter(([key, [, fn]]) => !['tamamlanmadi', 'red'].includes(key) || filtre === key || tum.some(fn));
+  // "Açık hesap", "Tamamlanmayan" ve "Otomatik red" kutucukları yalnız kaydı varsa görünür
+  const gorunenF = Object.entries(F).filter(([key, [, fn]]) => !['acikhesap', 'tamamlanmadi', 'red'].includes(key) || filtre === key || tum.some(fn));
   const qn = adNorm(q);
   const qt = telNorm(q);
   const liste = tum.filter(F[filtre][1]).filter((t) => !sube || t.sube === sube)
@@ -1390,7 +1580,7 @@ function Teklifler({ k }) {
           <td><${Sube} ad=${t.sube} /><small>${ku ? ku.ad : ''}</small></td>
           <td class="gizle-mobil">${t.kalemler.slice(0, 3).map((x) => html`<span class="kod-mini">${x.kod}</span>`)}${t.kalemler.length > 3 ? html`<span class="kod-mini">+${t.kalemler.length - 3}</span>` : null}</td>
           <td class="sag"><b>${tl(tutar(t, adim))}</b><small>${iskontoOzeti(t)}</small></td>
-          <td><${Durum} t=${t} />${t.durum === 'onaylandi' && (t.odeme || odemeBekliyor(t)) ? html`<small class=${t.odeme ? '' : 'amber'}>${t.odeme ? odemeYazi(t) : 'ödeme girilmedi'}</small>` : null}</td></tr>`; })}</tbody>
+          <td><${Durum} t=${t} />${t.durum === 'onaylandi' && (t.odeme || odemeBekliyor(t)) ? html`<small class=${t.odeme ? (t.odeme === 'acik' && acikGunFarki(t) < 0 ? 'kirmizi' : '') : 'amber'}>${t.odeme === 'acik' ? `kalan ${tl(acikKalan(t, tutar(t, adim)))}${acikGunFarki(t) < 0 ? ' · gecikti' : ''}` : t.odeme ? odemeYazi(t) : 'ödeme girilmedi'}</small>` : null}</td></tr>`; })}</tbody>
         ${yoneticiMi(k) ? html`<tfoot><tr><td colspan="3"><b>${F[filtre][0]}</b> · ${liste.length} teklif${filtre === 'onaylandi' ? ' · teklifteki tutarlar' : ''}</td><td class="gizle-mobil"></td>
           <td class="sag"><b>${tl(liste.reduce((a, t) => a + tutar(t, adim), 0))}</b><small>toplam</small></td><td></td></tr></tfoot>` : null}</table></div>`
         : html`<${Bos} ikon="liste" baslik="Teklif yok" metin="Filtreye uyan teklif bulunamadı." />`}
