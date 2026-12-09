@@ -991,6 +991,16 @@ small.ozel-fiyat.dinamik, .kalem-fiyatlar .toptan.ozel.dinamik, .kalem-fiyatlar 
 .kat-kutu.dinamik .ikon { color: var(--green); }
 .kat-kutu.dinamik.aktif { border-color: var(--green); background: var(--green-50); box-shadow: inset 0 0 0 1px var(--green); }
 .kat-kutu.dinamik.aktif b, .kat-kutu.dinamik.aktif small { color: var(--green); }
+/* sabit fiyat (nakit en dip, değiştirilemez; Rota klimalar 9 Ara 2026): koyu gri */
+.rozet-sabit { background: #EEF1F2; color: var(--ink-2); box-shadow: inset 0 0 0 1px #D3DADC; white-space: nowrap; }
+.ss-ozel.sabit { color: var(--ink-2); background: #EEF1F2; }
+small.ozel-fiyat.sabit, .kalem-fiyatlar .toptan.ozel.sabit, .kalem-fiyatlar .toptan.ozel.sabit b { color: var(--ink-2); }
+.chip.chip-sabit { border-color: #D3DADC; background: #EEF1F2; color: var(--ink-2); }
+.chip.chip-sabit.aktif { background: var(--ink-2); border-color: var(--ink-2); color: #fff; }
+.chip.chip-sabit em { margin-left: 5px; font-weight: 700; }
+.kat-kutu.sabit .ikon { color: var(--ink-2); }
+.kat-kutu.sabit.aktif { border-color: var(--ink-2); background: #EEF1F2; box-shadow: inset 0 0 0 1px var(--ink-2); }
+.kat-kutu.sabit.aktif b, .kat-kutu.sabit.aktif small { color: var(--ink-2); }
 .kmp-satir small.oneri-ozel { color: #5B3FC4; font-weight: 600; }
 .mt-ozel { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 7px; background: var(--blue-50); color: var(--blue); font-size: 11.5px; font-weight: 700; }
 

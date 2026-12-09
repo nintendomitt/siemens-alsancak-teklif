@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=33';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=33';
+import { DEMO_KATALOG } from './katalog.js?v=34';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=34';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -198,7 +198,8 @@ export function kampanyaPayi(teklif, kod, adim) {
 // ekOzelsiz yazılı olmayan (eski ya da özel fiyatlı ürünü olmayan) teklifte ek iskonto her satıra aynı oranda düşer.
 // Set fiyatıyla satılan ürün (satırda set: <set kodu>) da özel fiyatlı gibidir: iskonto yok, toplamdan indirim yansımaz (v31). Özel
 // fiyat yalnız net toptan teklifinde geçerlidir (perakende teklifinde özel listeli satır sıradan satırdır); set iki yöntemde de sabittir.
-export const satirSabit = (x, maliyetli) => !!(x && (x.set || (maliyetli && x.liste)));
+// sabit fiyatlı satır (liste 'sabit') iki yöntemde de kilitlidir; diğer özel fiyatlar yalnız net toptan teklifinde
+export const satirSabit = (x, maliyetli) => !!(x && (x.set || x.liste === 'sabit' || (maliyetli && x.liste)));
 export const satirEki = (t, x) => (t && t.ekOzelsiz != null ? (satirSabit(x, maliyetModu(t)) ? 0 : t.ekOzelsiz) : (t && t.ekIskonto) || 0);
 // toplamdan indirimin tabanı: ara toplamdan (kampanyalar düşülmüş) özel fiyatlı ve set fiyatlı satırlar, kendi kampanya paylarıyla
 // çıkarılır. t: { kalemler, kampanyalar, fiyatModu } (set satırlarının payı set farkıdır: set satırları toplamı set fiyatına iner)
@@ -338,6 +339,10 @@ async function ozelCek() {
 // Dinamik listedeki özel fiyat (liste 'dinamik', "Özel fiyat"; Şeref, 4 Ara 2026: "dinamikte alt kısımda özel fiyatı olan bu özel
 // fiyattan çıksın"): ürün kendi koduyla kalır, teklif fiyatı bu fiyattan kurulur (toptanı listeden kalkmış ürün de, ör. KG86PAXB0N),
 // ama ikili kampanyalara, eşiğe ve çeke girer: Şeref'in set fiyatları özel fiyatlar − hak ediştir (9 kg çamaşır + kurutma seti: iki özel fiyat − 8.000 hak ediş).
+// Sabit fiyat (liste 'sabit', "Sabit fiyat"; Şeref, 9 Ara 2026, Rota klimalar: "nakit en dip ve değiştirilemez fiyat, taksit oranları
+// aynı"): ürün kendi koduyla (katalogda yoksa satırdaki ad ve kategoriyle) açılır, teklif fiyatı bu fiyattır. İki fiyat yönteminde de
+// iskonto girilmez, ek iskonto ve elle tutar yansımaz (satirSabit), kampanyaya ve eşiğe girmez (kampanyaDisi); taksit her zamanki
+// oranlarla bu nakit fiyattan hesaplanır. Aylık yükleme bu satırları silmez (sabit_fiyat.py ile yönetilir).
 function ozelUygula(d, satirlar) {
   const urunler = d.katalog.urunler;
   const bul = new Map(urunler.map((u) => [u.kod, u]));
@@ -347,14 +352,16 @@ function ozelUygula(d, satirlar) {
     if (!(fiyat > 0) || !r.kod) continue;
     const per = sayi_(r.perakende) > 0 ? sayi_(r.perakende) : null;
     const ozel = { liste: r.liste, fiyat, adet: sayi_(r.adet), web: sayi_(r.web) > 0 ? sayi_(r.web) : null, aciklama: r.aciklama || '', ay: r.ay || '' };
-    if (r.liste === 'kampanya' || r.liste === 'dinamik') {
+    if (r.liste === 'kampanya' || r.liste === 'dinamik' || r.liste === 'sabit') {
       let u = bul.get(r.kod);
       if (!u) {
         u = { kod: r.kod, ad: r.ad || r.kod, kategori: r.kategori || kategoriTahmin(r.kod), seri: '', gorsel: null, ozellik: [], oneCikan: [], kaynak: 'ozel', perakende: null, toptan: null };
         urunler.push(u); bul.set(u.kod, u);
       }
       u.ozel = ozel;
-      if (!(u.perakende > 0)) u.perakende = per || fiyat;
+      // sabit fiyat liste fiyatıdır da: perakende yönteminde de teklif bu fiyattan (iskontosuz) çıkar, katalogdaki perakende kullanılmaz
+      if (r.liste === 'sabit') u.perakende = fiyat;
+      else if (!(u.perakende > 0)) u.perakende = per || fiyat;
       delete u.pasif;
     } else if (r.liste === 'ex') {
       const asil = bul.get(r.urun_kod) || {};
@@ -378,8 +385,8 @@ export const urunGorunum = (kod) => urunBul(kod) || (/-EX$/.test(String(kod)) ? 
 // satır özel fiyatlı mı: satıra yazılmış liste (teklif anı) ya da ürünün bugünkü listesi
 // teklif satırı özel fiyatlı mı: satırın kendi işaretine bakılır (ürün sonradan listeye girdiyse eski satır net toptanla kalır)
 export const ozelSatirMi = (x) => !!(x && x.liste);
-// kampanyaya girmeyen özel liste: kampanyalı ürün ve EX stok (dinamik listedeki özel fiyatlı ürün kampanyaya girer)
-export const kampanyaDisi = (liste) => liste === 'kampanya' || liste === 'ex';
+// kampanyaya girmeyen özel liste: kampanyalı ürün, EX stok ve sabit fiyat (dinamik listedeki özel fiyatlı ürün kampanyaya girer)
+export const kampanyaDisi = (liste) => liste === 'kampanya' || liste === 'ex' || liste === 'sabit';
 // teklif toptanı kaydı olmayan kalemler (eski teklif ya da toptan yetkisi olmayan birinin eklediği ürün): güncel listeden
 function toptanTamamla(d) {
   const bul = new Map(d.katalog.urunler.map((u) => [u.kod, u]));

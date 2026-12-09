@@ -363,9 +363,12 @@ create trigger toptan_guncelleme before update on public.teklif_toptan for each 
 -- liste 'set': hazır setin kendi fiyatı (Şeref, 8 Ara 2026; ör. Buzdolabı + Bulaşık 2'li set). kod ve urun_kod setin kodudur (SET-BB-I);
 -- setin ürünleri teklifte bir aradayken toplamları bu fiyata iner, iskonto girilmez. Teklif satırı set koduyla yazılmadığı için teklif
 -- anı kaydına (teklif_toptan) girmez. Aylık özel liste yüklemesi bu satırları silmez; set_fiyat.py ile ayrıca güncellenir.
+-- liste 'sabit': Şeref'in "nakit en dip ve değiştirilemez" fiyatı (9 Ara 2026, Rota klimalar). kod ve urun_kod ürünün kodudur; ürün
+-- katalogda yoksa uygulama satırdaki ad ve kategoriyle açar. İki fiyat yönteminde de iskonto girilmez, kampanyaya girmez; taksit her
+-- zamanki oranlarla. Aylık özel liste yüklemesi bu satırları silmez; sabit_fiyat.py ile ayrıca güncellenir.
 create table if not exists public.ozel_fiyat (
   kod text primary key,
-  liste text not null check (liste in ('kampanya', 'ex', 'dinamik', 'set')),
+  liste text not null check (liste in ('kampanya', 'ex', 'dinamik', 'set', 'sabit')),
   urun_kod text not null,
   ad text not null default '',
   kategori text not null default '',
@@ -390,7 +393,7 @@ begin
   loop
     execute format('alter table public.ozel_fiyat drop constraint %I', c);
   end loop;
-  alter table public.ozel_fiyat add constraint ozel_fiyat_liste_check check (liste in ('kampanya', 'ex', 'dinamik', 'set'));
+  alter table public.ozel_fiyat add constraint ozel_fiyat_liste_check check (liste in ('kampanya', 'ex', 'dinamik', 'set', 'sabit'));
 end $$;
 
 drop policy if exists ozel_fiyat_oku on public.ozel_fiyat;
