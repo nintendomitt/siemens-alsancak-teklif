@@ -9,12 +9,12 @@ import {
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
-} from './temel.js?v=36';
-import { TAKSIT } from './taksit.js?v=36';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=36';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=36';
-import { ListeYukle, sablonIndir } from './yukle.js?v=36';
-import { Raporlar } from './rapor.js?v=36';
+} from './temel.js?v=37';
+import { TAKSIT } from './taksit.js?v=37';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=37';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=37';
+import { ListeYukle, sablonIndir } from './yukle.js?v=37';
+import { Raporlar } from './rapor.js?v=37';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));

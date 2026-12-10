@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=36';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=36';
+import { DEMO_KATALOG } from './katalog.js?v=37';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=37';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -783,6 +783,45 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
     const u = { ...(kampanyaDisi(x.liste) ? { ...u0, ozel: { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0), satirListe: x.liste || '' };
     for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
   });
+  // 4'lü hazır set (Mito, 10 Ara 2026: "4'lü setler Şeref tablosundaki gibi olacak"): fiyatlı bir setin (buzdolabı + bulaşık 2'li)
+  // bütün ürünlerini ve başka ürünleri de içeren büyük bir hazır set teklifte tamamsa, o birimlere küçük setin fiyatı uygulanmaz.
+  // Şeref'in tablosu 4'lü seti tekli fiyatlardan hesaplar (ikili − 4.000, çamaşır + kurutma − 8.000); burada da normal kampanyalar
+  // (2'li LDA + kurutma + LDA = 12.000) uygulanır. Büyük setin kendi fiyatı varsa o da yarışır. Birimler büyük setten başlayarak
+  // ayrılır, bir birim tek sete; kampanya dışı satır (kampanyalı, EX, sabit) seti tamamlamaz.
+  const katilir = (b) => !kampanyaDisi(urunListesi(b.u));
+  const parcaKodlari = (k) => (k.slotlar || []).map((sl) => (sl.kodlar || [])[0]);
+  const kapsar = (buyuk, kucuk) => kucuk.length < buyuk.length && kucuk.every((p) => buyuk.includes(p));
+  const fiyatliSetler = (kampanyalar || []).filter((k) => k.tur === 'set').map(parcaKodlari);
+  const ustSetler = fiyatliSetler.length
+    ? katalog().filter((u) => u.kategori === 'Set' && (u.parcalar || []).length > 2 && fiyatliSetler.some((ps) => kapsar(u.parcalar, ps)))
+      .sort((a, b) => b.parcalar.length - a.parcalar.length)
+    : [];
+  const ustSetIcinde = new Map(); // birim → içinde bulunduğu tamam üst setin ürünleri
+  for (const s of ustSetler) {
+    for (;;) {
+      const secilen = [];
+      for (const p of s.parcalar) {
+        const b = birimler.find((x) => x.kod === p && katilir(x) && !ustSetIcinde.has(x.i) && !secilen.includes(x.i));
+        if (!b) break;
+        secilen.push(b.i);
+      }
+      if (secilen.length < s.parcalar.length) break;
+      secilen.forEach((i) => ustSetIcinde.set(i, s.parcalar));
+    }
+  }
+  const ustSetEngeli = (k, b) => k.tur === 'set' && ustSetIcinde.has(b.i) && kapsar(ustSetIcinde.get(b.i), parcaKodlari(k));
+  // fiyatlı setin eksik ürünü eklenince üst set tamamlanacaksa ("bulaşık eklenirse set fiyatı") öneri yapılmaz: o zaman 4'lü olur
+  const ustSetTamamlanir = (k, eksikKod) => ustSetler.some((s) => {
+    if (!kapsar(s.parcalar, parcaKodlari(k)) || !s.parcalar.includes(eksikKod)) return false;
+    const alinan = new Set();
+    let eksikSayildi = false;
+    return s.parcalar.every((p) => {
+      if (p === eksikKod && !eksikSayildi) { eksikSayildi = true; return true; }
+      const b = birimler.find((x) => x.kod === p && katilir(x) && !ustSetIcinde.has(x.i) && !alinan.has(x.i));
+      if (b) alinan.add(b.i);
+      return !!b;
+    });
+  });
   const deger = (k) => (k.tur === 'hediye' ? ((urunBul(k.hediyeKod) || {}).perakende || 1) / 1000 : k.tur === 'set' ? setDeger.get(k) : (k.hakedis || 0));
   // değerli kampanya önce denenir: arama sınırına takılan büyük sepette de ilk iniş en iyi çözümü bulur
   // (LDA'ya kurutma girince 2'li LDA kurutmaları önce kapıp 8.000 / 11.900'lük kampanyayı kaçırıyordu)
@@ -796,6 +835,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
       const denenen = new Set();
       for (const b of birimler) {
         if (!bos.has(b.i) || secili.includes(b.i) || denenen.has(b.kod)) continue;
+        if (ustSetEngeli(k, b)) continue; // tamam 4'lü setin içindeki ikiliye 2'li set fiyatı uygulanmaz
         if (!slotUyar(k.slotlar[si], b.u)) continue;
         denenen.add(b.kod);
         secili.push(b.i); yerlestir(si + 1); secili.pop();
@@ -852,6 +892,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
       const sl = k.slotlar[eksik[0]];
       // set: eksik ürün sepette zaten varsa (başka kampanyada ya da özel listeden) "ekleyin" denmez
       if (k.tur === 'set' && birimler.some((b) => kodUyar(b.kod, sl.kodlar))) continue;
+      if (k.tur === 'set' && ustSetTamamlanir(k, (sl.kodlar || [])[0])) continue;
       // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
       const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
       // sepetteki özel fiyatlı ürün bu yuvaya girmiyorsa (kampanyalı ya da EX; ozelHaric yuvasında dinamik de) öneride nedeni yazılır
@@ -878,7 +919,8 @@ const yuva = (ad, kategoriler, kodlar, seriler, haric) => ({ ad, kategoriler: ka
 // Kendi fiyatı olan hazır set (ozel_fiyat 'set'; Şeref, 8 Ara 2026: buzdolabı + bulaşık ikilileri, "bu ikililere iskonto kapat"):
 // setin bütün ürünleri teklifteyse toplamları set fiyatına iner. Ürün fiyatları ile set fiyatı arasındaki fark "set kampanyası"
 // olarak düşülür (müşteri "Kampanya: <set adı>" görür), set satırlarında iskonto kapanır, toplamdan indirim onlara yansımaz.
-// Ürünler setten değil tek tek eklense de uygulanır; bir ürün yine tek kampanyada (ikili kampanya yerine set). Kampanya listesine
+// Ürünler setten değil tek tek eklense de uygulanır; bir ürün yine tek kampanyada (ikili kampanya yerine set). Teklifte setin ürünlerini
+// içeren 4'lü hazır set tamamsa uygulanmaz: 4'lü set Şeref'in tablosundaki gibi tekli fiyatlardan hesaplanır. Kampanya listesine
 // (Kampanyalar sayfası, ayar) yazılmaz: her açılışta katalogdaki set fiyatlarından kurulur.
 export function setKampanyalari(urunler) {
   return (urunler || []).filter((u) => u.kategori === 'Set' && u.setFiyat > 0 && (u.parcalar || []).length >= 2)
