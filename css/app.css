@@ -1221,6 +1221,21 @@ button.secim.acik:hover { border-color: var(--mor); background: var(--mor-50); }
 .ak-kapat input { width: 16px; height: 16px; accent-color: var(--mor); flex: none; }
 .rp-kpi.n4 .kpi { min-width: 0; }
 @media (max-width: 640px) { .rp-kpi.n4 { grid-template-columns: 1fr; } }
+/* ödeme kutuları: nakit, banka kartı (debit), kredi kartı tek çekim, taksitli, açık hesap (Şeref, 10 Ara 2026; v36). Geniş ekranda
+   beşi bir sırada; daralınca 3 + 2 ve 2 + 2 + 1 (son kutu açık hesap, boşluk kalmasın diye uzar); telefonda alt alta */
+.rp-kpi.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rp-kpi.n5 .kpi { min-width: 0; }
+@media (max-width: 1280px) { .rp-kpi.n5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .rp-kpi.n5 > :last-child { grid-column: span 2; } }
+@media (max-width: 980px) { .rp-kpi.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rp-kpi.n5 > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .rp-kpi.n5 { grid-template-columns: 1fr; } .rp-kpi.n5 > :last-child { grid-column: auto; } }
+/* parça girdisinde banka kartı: seçim yok, yalnız bilgi (v36) */
+.parca-bilgi { flex: 1 1 150px; min-width: 0; color: var(--muted); font-size: 13px; }
+/* telefonda parça türü (nakit / havale, kredi kartı, banka kartı) kendi satırında tam genişlik, ikonsuz; parça adı ve sil düğmesi üstte */
+@media (max-width: 520px) {
+  .parca-bas .parca-tur { order: 1; flex: 1 1 100%; }
+  .parca-tur button { flex: 1 1 auto; justify-content: center; height: auto; min-height: 32px; padding: 5px 8px; line-height: 1.15; text-align: center; }
+  .parca-tur button svg { display: none; }
+}
 .kpi.tikla.rp-acik-kutu small .ikon { color: var(--mor); }
 .kpi.tikla.rp-acik-kutu:hover:not(:disabled) { border-color: var(--mor-100); }
 .kpi.tikla.rp-acik-kutu:disabled { cursor: default; }

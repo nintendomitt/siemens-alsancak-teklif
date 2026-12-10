@@ -8,13 +8,13 @@ import {
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
-  odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi,
-} from './temel.js?v=35';
-import { TAKSIT } from './taksit.js?v=35';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=35';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=35';
-import { ListeYukle, sablonIndir } from './yukle.js?v=35';
-import { Raporlar } from './rapor.js?v=35';
+  odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
+} from './temel.js?v=36';
+import { TAKSIT } from './taksit.js?v=36';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=36';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=36';
+import { ListeYukle, sablonIndir } from './yukle.js?v=36';
+import { Raporlar } from './rapor.js?v=36';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -30,29 +30,53 @@ const TAKSIT_SAYILARI = (() => {
   return [1, ...(s.size ? [...s].sort((a, b) => a - b) : [2, 3, 4, 5, 6, 7, 8, 9])];
 })();
 // kartla çekilecek tutar (Şeref, 4 Ara 2026: taksit seçilince tutar görünsün, küsürat elle girilsin, 2.000 TL'ye kadar oynama
-// kabul): tek çekim peşin × (1 + tekCekim), n taksit peşin × (1 + kartın oranı); müşteri sayfasındaki ödeme tablosuyla aynı
-// yuvarlama. Oran bankaya göre değiştiği için taksitte kartın programı da seçilir. Raporda satış tutarı bu tutardır (satisTutari).
+// kabul): peşin × (1 + oran), müşteri sayfasındaki ödeme tablosuyla aynı yuvarlama. Raporda satış tutarı bu tutardır (satisTutari).
+// Oran (Şeref, 10 Ara 2026: debit ve kredi kartı farklı, kredi kartında bankaya göre komisyon; js/taksit.js, banka_oranlari.py):
+//   banka kartı (debit): TAKSIT.debit; kredi kartıyla tek çekim: kartın bankasının tek çekim oranı (programlar[].tek; sayfada oranı
+//   verilmeyen bankada ve "Diğer kart"ta genel oran TAKSIT.tekCekim); n taksit: kartın programının oranı. Bu yüzden kredi kartında
+//   tek çekimde de kart (program) seçilir.
 const KART_OYNAMA = 2000;
 // nakit / havalede alınan tutar da teklif tutarından aynı sınırla oynayabilir (Şeref, 4 Ara 2026: "nakit ya da havale seçtikten sonra
 // tutarı tekrar düzenleyebilmesi gerekiyor"); daha büyük indirim teklifte iskontoyla (yetki sınırı, yönetici onayı) verilir.
 const NAKIT_OYNAMA = KART_OYNAMA;
-const kartProgramlari = (n) => ((TAKSIT && TAKSIT.programlar) || []).filter((p) => p.oranlar && Number.isFinite(Number(p.oranlar[n])));
-const kartTutari = (pesin, n, programAd) => {
-  if (!(pesin > 0) || !n) return 0;
-  if (n === 1) return Math.round(pesin * (1 + (Number(TAKSIT && TAKSIT.tekCekim) || 0)));
-  const p = kartProgramlari(n).find((x) => x.ad === programAd);
-  return p ? Math.round(pesin * (1 + Number(p.oranlar[n]))) : 0;
+const DIGER_KART = 'Diğer kart';
+const oranVar = (x) => x != null && x !== '' && Number.isFinite(Number(x));
+const genelTek = () => Number(TAKSIT && TAKSIT.tekCekim) || 0;
+const debitOrani = () => (oranVar(TAKSIT && TAKSIT.debit) ? Number(TAKSIT.debit) : 0);
+// n taksitte seçilebilen kartlar ({ ad, banka, oranlar: { n: oran } }). Tek çekimde her program (oranı yoksa genel oranla, genel: true)
+// ve "Diğer kart"; taksit tablosu boşsa tek çekimde de kart sorulmaz (genel oran).
+const kartProgramlari = (n) => {
+  const pr = (TAKSIT && TAKSIT.programlar) || [];
+  if (Number(n) === 1) {
+    if (!pr.length) return [];
+    return [...pr.map((p) => ({ ad: p.ad, banka: p.banka, genel: !oranVar(p.tek), oranlar: { 1: oranVar(p.tek) ? Number(p.tek) : genelTek() } })),
+      { ad: DIGER_KART, banka: '', genel: true, diger: true, oranlar: { 1: genelTek() } }];
+  }
+  return pr.filter((p) => p.oranlar && oranVar(p.oranlar[n]));
 };
-// parçalı ödemede kart parçasının vade farkı oranı: tek çekimde tekCekim, taksitte seçilen kartın oranı; o taksit sayısında kart
-// programı yoksa 0; taksit ya da kart seçilmediyse NaN (henüz hesaplanamaz)
-const kartOrani = (n, programAd) => {
+// kart ödemesinin (ya da parçasının) vade farkı oranı. tur 'debit': debit oranı. Kredi kartında taksit seçilmediyse ya da o sayıda
+// kart programı varken kart seçilmediyse NaN (henüz hesaplanamaz); o taksit sayısında kart programı yoksa taksitte 0, tek çekimde genel oran.
+const kartOrani = (n, programAd, tur) => {
+  if (tur === 'debit') return debitOrani();
   if (!n) return NaN;
-  if (n === 1) return Number(TAKSIT && TAKSIT.tekCekim) || 0;
   const pr = kartProgramlari(n);
-  if (!pr.length) return 0;
+  if (!pr.length) return Number(n) === 1 ? genelTek() : 0;
   const p = pr.find((x) => x.ad === programAd);
   return p ? Number(p.oranlar[n]) : NaN;
 };
+const kartTutari = (pesin, n, programAd, tur) => {
+  const r = kartOrani(n, programAd, tur);
+  return pesin > 0 && Number.isFinite(r) ? Math.round(pesin * (1 + r)) : 0;
+};
+// ödeme parçası türleri (parçalı ödeme, kapora, tahsilat): girdide 'debit' ayrı tür, kayıtta { tur: 'kart', kartTur: 'debit' }
+const PARCA_TURLERI = [['nakit', 'Nakit / havale', 'nakit'], ['kart', 'Kredi kartı', 'kart'], ['debit', 'Banka kartı', 'kart']];
+const parcaGirdiTuru = (p) => (p && p.tur === 'kart' && debitMi(p) ? 'debit' : (p && p.tur) || 'nakit');
+// girdideki parçanın kayıt biçimi (nakitte yer, kartta taksit, program, kartla çekilen tutar ve peşin karşılığı)
+const parcaKaydi = (x, tutar, pesin) => (x.tur === 'nakit' ? { tur: 'nakit', yer: x.yer, tutar }
+  : x.tur === 'debit' ? { tur: 'kart', kartTur: 'debit', taksit: 1, tutar, pesin }
+  : { tur: 'kart', taksit: x.taksit, ...(x.program ? { program: x.program } : {}), tutar, pesin });
+// kart seçeneğinin yazısı (seçim listeleri): "Bonus · vade farkı %4,06", "World · vade farkı %4,25 (genel oran)"
+const programSecenek = (p, n) => `${p.ad} · vade farkı ${oranYaz(p.oranlar[n])}${p.genel && !p.diger ? ' (genel oran)' : ''}`;
 const PARCA_EN_COK = 4;
 const kurus = (x) => Math.round(x * 100) / 100;
 const oranYaz = (r) => '%' + ((Number(r) || 0) * 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -995,18 +1019,19 @@ function TeklifDetay({ k, id, yeni }) {
   const [not, setNot] = useState('');
   const [silSor, setSilSor] = useState(false);
   const [odemeSor, setOdemeSor] = useState(null); // 'satis': satış oldu, 'odeme': ödeme şeklini değiştir
-  const [kartAdim, setKartAdim] = useState(false); // ödeme penceresinde kredi kartı seçildi: tek çekim mi, kaç taksit?
-  const [kartN, setKartN] = useState(null); // seçilen taksit sayısı (1 = tek çekim); seçilince kart ve tutar adımı
-  const [kartPr, setKartPr] = useState(''); // taksitte kartın programı (Bonus, World…)
+  const [kartAdim, setKartAdim] = useState(false); // ödeme penceresinde kart seçildi: banka kartı mı, kredi kartı mı?
+  const [kartTur, setKartTur] = useState(''); // 'debit' (banka kartı: tutar adımı) ya da 'kredi' (tek çekim mi, kaç taksit?)
+  const [kartN, setKartN] = useState(null); // kredi kartında seçilen taksit sayısı (1 = tek çekim); seçilince kart ve tutar adımı
+  const [kartPr, setKartPr] = useState(''); // kredi kartının programı (Bonus, World…, tek çekimde "Diğer kart" da)
   const [kartMetin, setKartMetin] = useState(''); // kartla çekilen tutar: hesaplanan gelir, küsürat elle düzeltilir
   const [nakitAdim, setNakitAdim] = useState(false); // ödeme penceresinde nakit / havale seçildi: alınan tutar ve paranın geldiği yer
   const [nakitMetin, setNakitMetin] = useState(''); // alınan tutar: teklif tutarı gelir, elle düzeltilir
   const [nakitYer, setNakitYer] = useState(''); // mağaza kasası ya da havale yapılan banka (NAKIT_YERLERI)
   const [parcaAdim, setParcaAdim] = useState(false); // ödeme penceresinde parçalı ödeme seçildi: nakit ve kart parçaları
-  // parçalar: { tur: 'nakit' | 'kart', yer, taksit, program, metin, elle }; son parça elle yazılmadıysa kalanı alır
+  // parçalar: { tur: 'nakit' | 'kart' | 'debit', yer, taksit, program, metin, elle }; son parça elle yazılmadıysa kalanı alır
   const [parcalar, setParcalar] = useState([]);
   // açık hesap (Şeref, 9 Ara 2026: kapora bırakıp fiyatı sabitleyen müşteri kalanı ay içinde öder): kapora adımı ("Satış oldu" ya da
-  // ödeme şekli) ve tahsilat penceresi (odemeSor 'tahsil'). Girdi: { tur: 'nakit' | 'kart', yer, taksit, program, metin, elle, sonGun,
+  // ödeme şekli) ve tahsilat penceresi (odemeSor 'tahsil'). Girdi: { tur: 'nakit' | 'kart' | 'debit', yer, taksit, program, metin, elle, sonGun,
   // kapat }; tahsilatta tutar elle yazılmadıkça kalanı alır (kartta kalan × (1 + vade farkı)).
   const [kaporaAdim, setKaporaAdim] = useState(false);
   const [ak, setAk] = useState(null);
@@ -1066,7 +1091,7 @@ function TeklifDetay({ k, id, yeni }) {
   const parcaAc = () => {
     const once = t.odeme === 'parcali' && (t.parcalar || []).length >= 2;
     setParcalar(once
-      ? t.parcalar.map((p) => ({ tur: p.tur, yer: p.yer || '', taksit: Number(p.taksit) || null, program: p.program || '', metin: tutarMetni(Number(p.tutar) || 0), elle: true,
+      ? t.parcalar.map((p) => ({ tur: parcaGirdiTuru(p), yer: p.yer || '', taksit: debitMi(p) ? null : Number(p.taksit) || null, program: p.program || '', metin: tutarMetni(Number(p.tutar) || 0), elle: true,
         ...(p.kapora ? { kapora: true } : {}), ...(p.tarih ? { tarih: p.tarih } : {}) }))
       : [{ tur: 'nakit', yer: '', taksit: null, program: '', metin: '', elle: false }, { tur: 'kart', yer: '', taksit: null, program: '', metin: '', elle: false }]);
     setParcaAdim(true);
@@ -1075,32 +1100,33 @@ function TeklifDetay({ k, id, yeni }) {
   // (Şeref: kalanı ay içinde tamamlıyorlar)
   const kaporaAc = () => {
     const once = t.odeme === 'acik' ? kaporaParcasi(t) : null;
-    setAk({ tur: once ? once.tur : 'nakit', yer: (once && once.yer) || '', taksit: (once && Number(once.taksit)) || null, program: (once && once.program) || '',
+    setAk({ tur: once ? parcaGirdiTuru(once) : 'nakit', yer: (once && once.yer) || '', taksit: (once && !debitMi(once) && Number(once.taksit)) || null, program: (once && once.program) || '',
       metin: once ? tutarMetni(Number(once.tutar) || 0) : '', elle: true,
       sonGun: t.odeme === 'acik' ? acikSonGun(t) : yerelGun(new Date(aySonu(new Date().toISOString()))) });
     setKaporaAdim(true);
   };
   // tahsilat: tutar kalanı alır (elle yazılmadıkça); kalan bitince (2.000 TL'ye kadar kalan küsürat sayılabilir) hesap kapanır
   const tahsilAc = () => {
-    setKartAdim(false); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false);
+    setKartAdim(false); setKartTur(''); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false);
     setAk({ tur: 'nakit', yer: '', taksit: null, program: '', metin: '', elle: false, kapat: true });
     setOdemeSor('tahsil');
   };
   const odemeAc = (tur, kart = false, nakit = false, parca = false, kapora = false) => {
-    setKartAdim(kart); setKartN(null); setKartPr(''); setKartMetin(''); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false); setAk(null);
+    setKartAdim(kart); setKartTur(''); setKartN(null); setKartPr(''); setKartMetin(''); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false); setAk(null);
     if (nakit) nakitAc();
     if (parca) parcaAc();
     if (kapora) kaporaAc();
     setOdemeSor(tur);
   };
-  const odemeKapat = () => { setOdemeSor(null); setKartAdim(false); setKartN(null); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false); setAk(null); };
-  // kart: { program, tutar, hesap } (kartla çekilen tutar ve taksit tablosuyla hesaplanan); nakit: { yer, tutar, hesap } (paranın
+  const odemeKapat = () => { setOdemeSor(null); setKartAdim(false); setKartTur(''); setKartN(null); setNakitAdim(false); setParcaAdim(false); setKaporaAdim(false); setAk(null); };
+  // kart: { tur ('debit' | 'kredi'), program, tutar, hesap } (kart türü, kartla çekilen tutar ve oranla hesaplanan); nakit: { yer, tutar, hesap } (paranın
   // geldiği yer, alınan tutar, o anki teklif tutarı); parca: parçalı ödemenin parçaları. Ödeme şekli değişince öbürlerinin bilgileri silinir.
   // acik: açık hesabın son ödeme günü ({ sonGun }); parca açık hesapta alınanlar (kapora + varsa tahsilatlar)
   const odemeGir = (o, satis, taksit, kart, nakit, parca, acik) => {
     const bilgi = o === 'parcali' ? { odeme: o, parcalar: parca }
       : o === 'acik' ? { odeme: o, parcalar: parca, acikHesap: { hesap: h.genel } }
-      : { odeme: o, taksit, kartProgram: kart && kart.program, kartTutar: kart && kart.tutar, nakitYeri: nakit && nakit.yer, nakitTutar: nakit && nakit.tutar };
+      : { odeme: o, taksit, kartTur: kart && kart.tur === 'debit' ? 'debit' : undefined, kartProgram: kart && kart.program, kartTutar: kart && kart.tutar,
+        nakitYeri: nakit && nakit.yer, nakitTutar: nakit && nakit.tutar };
     const yazi = odemeYazi(bilgi, true);
     const ek = o === 'kart' ? kart : o === 'nakit' ? nakit : null;
     const olayYazi = yazi + (ek && ek.hesap > 0 && ek.tutar > 0 && Math.abs(ek.tutar - ek.hesap) >= 0.5 ? ` (${o === 'kart' ? 'hesaplanan' : 'teklif tutarı'} ${tl(ek.hesap)})` : '')
@@ -1111,7 +1137,7 @@ function TeklifDetay({ k, id, yeni }) {
       const eskiOdeme = x.odeme;
       const eskiAcik = x.acikHesap;
       x.odeme = o;
-      delete x.taksit; delete x.kartProgram; delete x.kartTutar; delete x.kartHesap; delete x.nakitYeri; delete x.nakitTutar; delete x.nakitHesap;
+      delete x.taksit; delete x.kartTur; delete x.kartProgram; delete x.kartTutar; delete x.kartHesap; delete x.nakitYeri; delete x.nakitTutar; delete x.nakitHesap;
       delete x.parcalar; delete x.parcaliHesap; delete x.acikHesap;
       if (o === 'acik') {
         x.parcalar = parca;
@@ -1127,7 +1153,8 @@ function TeklifDetay({ k, id, yeni }) {
       }
       if (o !== 'kart' || !taksit) return;
       x.taksit = taksit;
-      if (kart && kart.program) x.kartProgram = kart.program;
+      if (kart && kart.tur === 'debit') x.kartTur = 'debit';
+      else if (kart && kart.program) x.kartProgram = kart.program;
       if (kart && kart.tutar > 0) { x.kartTutar = kart.tutar; if (kart.hesap > 0) x.kartHesap = kart.hesap; }
     };
     if (satis) guncelle((x) => { x.durum = 'onaylandi'; yaz(x); }, `Satış kapandı: ${o === 'acik' ? 'müşteri kapora bıraktı' : 'müşteri onayladı'} · ${olayYazi}`);
@@ -1135,28 +1162,40 @@ function TeklifDetay({ k, id, yeni }) {
     odemeKapat();
     toast(satis ? `Satış kapandı · ${kisa}` : `Ödeme şekli kaydedildi: ${kisa}`);
   };
-  // taksit sayısı seçilince: aynı sayı daha önce girildiyse önceki kart ve tutar gelir, yoksa hesaplanan tutar
+  // banka kartı (debit): tek çekim, tutar debit oranıyla; daha önce debit girildiyse önceki tutar gelir
+  const debitSec = () => {
+    const ayni = t.odeme === 'kart' && debitMi(t);
+    const hes = kartTutari(h.genel, 1, '', 'debit');
+    setKartTur('debit'); setKartN(null); setKartPr('');
+    setKartMetin(ayni && t.kartTutar > 0 ? tutarMetni(t.kartTutar) : hes ? tutarMetni(hes) : '');
+  };
+  const krediSec = () => { setKartTur('kredi'); setKartN(null); setKartPr(''); setKartMetin(''); };
+  // kredi kartında taksit sayısı seçilince: aynı sayı daha önce girildiyse önceki kart ve tutar gelir, yoksa (kart seçilince) hesaplanan tutar
   const kartSec = (n) => {
-    const ayni = t.odeme === 'kart' && Number(t.taksit) === n;
-    const pr = n > 1 && ayni && kartProgramlari(n).some((p) => p.ad === t.kartProgram) ? t.kartProgram : '';
+    const ayni = t.odeme === 'kart' && !debitMi(t) && Number(t.taksit) === n;
+    const prVar = kartProgramlari(n).length > 0;
+    const pr = ayni && kartProgramlari(n).some((p) => p.ad === t.kartProgram) ? t.kartProgram : '';
     const hes = kartTutari(h.genel, n, pr);
     setKartN(n); setKartPr(pr);
-    setKartMetin(ayni && t.kartTutar > 0 && (n === 1 || pr) ? tutarMetni(t.kartTutar) : hes ? tutarMetni(hes) : '');
+    setKartMetin(ayni && t.kartTutar > 0 && (pr || !prVar) ? tutarMetni(t.kartTutar) : hes ? tutarMetni(hes) : '');
   };
   const programSec = (ad) => {
     const hes = kartTutari(h.genel, kartN, ad);
     setKartPr(ad); setKartMetin(hes ? tutarMetni(hes) : '');
     setTimeout(() => { const el = document.getElementById('kart-tutar'); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 30);
   };
-  const kartPrVar = kartN > 1 && kartProgramlari(kartN).length > 0;
-  const kartHes = kartN ? kartTutari(h.genel, kartN, kartPr) : 0;
+  const kartDebit = kartTur === 'debit';
+  const kartSecildi = kartDebit || (kartTur === 'kredi' && !!kartN); // tür ve (kredi kartında) taksit sayısı seçildi
+  const kartPrVar = kartTur === 'kredi' && kartN > 0 && kartProgramlari(kartN).length > 0;
+  const kartHes = kartDebit ? kartTutari(h.genel, 1, '', 'debit') : kartTur === 'kredi' && kartN ? kartTutari(h.genel, kartN, kartPr) : 0;
   const kartSayi = kartMetin.trim() ? sayiOku(kartMetin) : NaN;
   const kartFark = kartSayi - kartHes;
-  const kartHata = !kartN ? '' : kartPrVar && !kartPr ? 'Kartı seçin' : !(kartSayi > 0) ? 'Tutarı rakamla yazın'
+  const kartHata = !kartSecildi ? '' : kartPrVar && !kartPr ? 'Kartı seçin' : !(kartSayi > 0) ? 'Tutarı rakamla yazın'
     : kartHes > 0 && Math.abs(kartFark) > KART_OYNAMA + 1e-9 ? `Hesaplanan tutardan en çok ${tl(KART_OYNAMA)} oynanabilir (${sayi(Math.max(0, kartHes - KART_OYNAMA))} – ${tl(kartHes + KART_OYNAMA)})` : '';
   const kartKaydet = () => {
-    if (!kartN || kartHata) return;
-    odemeGir('kart', odemeSor === 'satis', kartN, { program: kartPr, tutar: Math.round(kartSayi * 100) / 100, hesap: kartHes });
+    if (!kartSecildi || kartHata) return;
+    odemeGir('kart', odemeSor === 'satis', kartDebit ? 1 : kartN,
+      { tur: kartDebit ? 'debit' : 'kredi', program: kartDebit ? '' : kartPr, tutar: Math.round(kartSayi * 100) / 100, hesap: kartHes });
   };
   const nakitSayi = nakitMetin.trim() ? sayiOku(nakitMetin) : NaN;
   const nakitFark = nakitSayi - h.genel;
@@ -1171,7 +1210,7 @@ function TeklifDetay({ k, id, yeni }) {
   const parcaHesap = (() => {
     const son = parcalar.length - 1;
     const pesinOf = (x) => (x.sayi > 0 && Number.isFinite(x.oran) ? x.sayi / (1 + x.oran) : 0);
-    const s = parcalar.map((p, i) => ({ ...p, oran: p.tur === 'nakit' ? 0 : kartOrani(p.taksit, p.program), sayi: p.metin.trim() ? sayiOku(p.metin) : NaN, oto: i === son && !p.elle }));
+    const s = parcalar.map((p, i) => ({ ...p, oran: p.tur === 'nakit' ? 0 : kartOrani(p.taksit, p.program, p.tur), sayi: p.metin.trim() ? sayiOku(p.metin) : NaN, oto: i === son && !p.elle }));
     const diger = s.filter((x) => !x.oto).reduce((a, x) => a + pesinOf(x), 0);
     s.forEach((x) => {
       if (!x.oto) return;
@@ -1202,9 +1241,9 @@ function TeklifDetay({ k, id, yeni }) {
     return '';
   })();
   const parcaDegis = (i, alan) => setParcalar((ps) => ps.map((p, j) => (j === i ? { ...p, ...alan } : p)));
-  const parcaTur = (i, tur) => parcaDegis(i, tur === 'nakit' ? { tur, taksit: null, program: '' } : { tur, yer: '' });
+  const parcaTur = (i, tur) => parcaDegis(i, tur === 'kart' ? { tur, yer: '' } : { tur, yer: tur === 'nakit' ? parcalar[i].yer : '', taksit: null, program: '' });
   // taksit sayısı değişince seçili kart o sayıda da varsa kalır
-  const parcaTaksit = (i, n) => parcaDegis(i, { taksit: n, program: n > 1 && kartProgramlari(n).some((p) => p.ad === parcalar[i].program) ? parcalar[i].program : '' });
+  const parcaTaksit = (i, n) => parcaDegis(i, { taksit: n, program: n && kartProgramlari(n).some((p) => p.ad === parcalar[i].program) ? parcalar[i].program : '' });
   // yeni parça kalanı alır; kalanı alan eski son parçanın o anki tutarı sabitlenir
   const parcaEkle = () => {
     if (parcalar.length >= PARCA_EN_COK) return;
@@ -1214,23 +1253,22 @@ function TeklifDetay({ k, id, yeni }) {
   const parcaSil = (i) => { if (parcalar.length > 2) setParcalar(parcalar.filter((_, j) => j !== i)); };
   const parcaKaydet = () => {
     if (!parcaAdim || parcaHata) return;
-    odemeGir('parcali', odemeSor === 'satis', null, null, null, parcaHesap.map((x) => ({ ...(x.tur === 'nakit'
-      ? { tur: 'nakit', yer: x.yer, tutar: kurus(x.sayi) }
-      : { tur: 'kart', taksit: x.taksit, ...(x.taksit > 1 && x.program ? { program: x.program } : {}), tutar: kurus(x.sayi), pesin: kurus(x.pesin) }),
+    odemeGir('parcali', odemeSor === 'satis', null, null, null, parcaHesap.map((x) => ({ ...parcaKaydi(x, kurus(x.sayi), kurus(x.pesin)),
     ...(x.kapora ? { kapora: true } : {}), ...(x.tarih ? { tarih: x.tarih } : {}) })));
   };
   // parçanın altındaki not: kalanı aldıysa ne kadar kaldığı, kartta vade farkı, peşin karşılığı ve aylık taksit
   const parcaNot = (x) => {
     if (x.tur === 'nakit') return x.oto && x.kalan > 0 ? 'kalan tutar' : '';
-    if (!x.taksit || !Number.isFinite(x.oran)) return x.oto && x.kalan > 0 ? `kalan ${tl(x.kalan)} peşin` : '';
-    return [x.oto ? `kalan ${tl(x.kalan)} peşin + vade farkı ${oranYaz(x.oran)}` : `vade farkı ${oranYaz(x.oran)}`,
+    if ((x.tur === 'kart' && !x.taksit) || !Number.isFinite(x.oran)) return x.oto && x.kalan > 0 ? `kalan ${tl(x.kalan)} peşin` : '';
+    const ad = x.tur === 'debit' ? 'debit komisyonu' : 'vade farkı';
+    return [x.oto ? `kalan ${tl(x.kalan)} peşin + ${ad} ${oranYaz(x.oran)}` : `${ad} ${oranYaz(x.oran)}`,
       !x.oto && x.pesin > 0 ? `peşin karşılığı ${tlKurus(kurus(x.pesin))}` : '',
       x.taksit > 1 && x.sayi > 0 ? `aylık ${tlKurus(kurus(x.sayi / x.taksit))}` : ''].filter(Boolean).join(' · ');
   };
   // ---- açık hesap: kapora ve tahsilat girdisi (ak) ----
   const gunYaz = (iso) => tarih(iso, { day: 'numeric', month: 'long' });
   const bugunGun = yerelGun(new Date());
-  const akOran = !ak ? NaN : ak.tur === 'nakit' ? 0 : kartOrani(ak.taksit, ak.program);
+  const akOran = !ak ? NaN : ak.tur === 'nakit' ? 0 : kartOrani(ak.taksit, ak.program, ak.tur);
   const acikSimdi = t.odeme === 'acik' ? acikKalan(t, h.genel) : h.genel; // tahsilattan önceki kalan (peşin)
   // tahsilatta tutar elle yazılmadıkça kalanı alır: nakitte kalan, kartta kalan × (1 + vade farkı)
   const akOto = odemeSor === 'tahsil' && ak && !ak.elle
@@ -1239,8 +1277,8 @@ function TeklifDetay({ k, id, yeni }) {
   const akSayi = akMetin.trim() ? sayiOku(akMetin) : NaN;
   const akPesin = akSayi > 0 && Number.isFinite(akOran) ? kurus(akSayi / (1 + akOran)) : 0;
   const akDegis = (alan) => setAk((a) => ({ ...a, ...alan }));
-  const akTur = (tur) => akDegis(tur === 'nakit' ? { tur, taksit: null, program: '' } : { tur, yer: '' });
-  const akTaksit = (n) => akDegis({ taksit: n, program: n > 1 && ak && kartProgramlari(n).some((p) => p.ad === ak.program) ? ak.program : '' });
+  const akTur = (tur) => akDegis(tur === 'kart' ? { tur, yer: '' } : { tur, yer: tur === 'nakit' && ak ? ak.yer : '', taksit: null, program: '' });
+  const akTaksit = (n) => akDegis({ taksit: n, program: n && ak && kartProgramlari(n).some((p) => p.ad === ak.program) ? ak.program : '' });
   const akHataTur = () => {
     if (ak.tur === 'nakit' && !ak.yer) return 'Paranın geldiği yeri seçin';
     if (ak.tur === 'kart' && !ak.taksit) return 'Tek çekim mi, kaç taksit mi seçin';
@@ -1249,9 +1287,7 @@ function TeklifDetay({ k, id, yeni }) {
     return '';
   };
   // parça biçimi parçalı ödemedeki gibi: nakitte yer, kartta taksit, program, kartla çekilen tutar ve peşin karşılığı
-  const akParca = () => (ak.tur === 'nakit'
-    ? { tur: 'nakit', yer: ak.yer, tutar: kurus(akSayi) }
-    : { tur: 'kart', taksit: ak.taksit, ...(ak.taksit > 1 && ak.program ? { program: ak.program } : {}), tutar: kurus(akSayi), pesin: akPesin });
+  const akParca = () => parcaKaydi(ak, kurus(akSayi), akPesin);
   // kapora: düzeltilirken sonraki tahsilatlar kalır; kapora (ve tahsilatlar) teklif tutarını karşılıyorsa açık hesap olmaz
   const kaporaSonrasi = t.odeme === 'acik' ? (t.parcalar || []).filter((p) => p && !p.kapora && Number(p.tutar) > 0) : [];
   const kaporaSonrasiPesin = kurus(kaporaSonrasi.reduce((a, p) => a + pesinKarsiligi(p), 0));
@@ -1303,23 +1339,30 @@ function TeklifDetay({ k, id, yeni }) {
     if (!ak) return '';
     const oto = akOto != null && akOto > 0;
     if (ak.tur === 'nakit') return oto ? 'kalan tutar' : '';
-    if (!ak.taksit || !Number.isFinite(akOran)) return '';
-    return [oto ? `kalan ${tlKurus(acikSimdi)} peşin + vade farkı ${oranYaz(akOran)}` : `vade farkı ${oranYaz(akOran)}`,
+    if ((ak.tur === 'kart' && !ak.taksit) || !Number.isFinite(akOran)) return '';
+    const ad = ak.tur === 'debit' ? 'debit komisyonu' : 'vade farkı';
+    return [oto ? `kalan ${tlKurus(acikSimdi)} peşin + ${ad} ${oranYaz(akOran)}` : `${ad} ${oranYaz(akOran)}`,
       !oto && akPesin > 0 ? `peşin karşılığı ${tlKurus(akPesin)}` : '',
       ak.taksit > 1 && akSayi > 0 ? `aylık ${tlKurus(kurus(akSayi / ak.taksit))}` : ''].filter(Boolean).join(' · ');
   };
-  // kapora ve tahsilat girdisi: tür (nakit / havale ya da kart), yer ya da taksit ve kart, tutar
-  const akGirdi = (baslik, tutarAd, kaydet) => html`<div class="kart-adim-bas"><b>${baslik}</b><small>Nakit ya da havaleyse paranın geldiği yer, kartlaysa taksit</small></div>
+  // parça girdisinin ortak parçaları: tür düğmeleri (nakit / havale, kredi kartı, banka kartı) ve türe göre seçimler (nakitte paranın
+  // geldiği yer; kredi kartında tek çekim mi, kaç taksit ve kart; banka kartında seçim yok, tek çekim)
+  const parcaTurDugmeleri = (x, etiket, sec) => html`<div class="parca-tur" role="radiogroup" aria-label=${etiket}>${PARCA_TURLERI.map(([tr, ad, ikon]) => html`<button key=${tr} type="button" role="radio" aria-checked=${x.tur === tr} class=${x.tur === tr ? 'secili' : ''} title=${tr === 'debit' ? 'Banka kartı (debit), tek çekim' : ad} onClick=${() => sec(tr)}><${Ikon} ad=${ikon} boyut=${14} />${ad}</button>`)}</div>`;
+  const parcaSecimleri = (x, degis, taksitSec) => (x.tur === 'nakit'
+    ? html`<select aria-label="Paranın geldiği yer" value=${x.yer} onChange=${(e) => degis({ yer: e.currentTarget.value })}>
+        <option value="">Para nereye geldi?</option>${NAKIT_YERLERI.map((y, j) => html`<option key=${y} value=${y}>${j === 0 ? y + ' (nakit)' : y + ' (havale / EFT)'}</option>`)}</select>`
+    : x.tur === 'debit'
+    ? html`<span class="parca-bilgi">Banka kartıyla tek çekim</span>`
+    : html`<select aria-label="Tek çekim ya da taksit sayısı" value=${x.taksit || ''} onChange=${(e) => taksitSec(Number(e.currentTarget.value) || null)}>
+        <option value="">Tek çekim mi, kaç taksit?</option>${TAKSIT_SAYILARI.map((n) => html`<option key=${n} value=${n}>${n > 1 ? n + ' taksit' : 'Tek çekim'}</option>`)}</select>
+      ${x.taksit && kartProgramlari(x.taksit).length ? html`<select aria-label="Kart programı" value=${x.program} onChange=${(e) => degis({ program: e.currentTarget.value })}>
+        <option value="">Hangi kartla?</option>${kartProgramlari(x.taksit).map((pr) => html`<option key=${pr.ad} value=${pr.ad}>${programSecenek(pr, x.taksit)}</option>`)}</select>` : null}`);
+  // kapora ve tahsilat girdisi: tür (nakit / havale, kredi kartı, banka kartı), yer ya da taksit ve kart, tutar
+  const akGirdi = (baslik, tutarAd, kaydet) => html`<div class="kart-adim-bas"><b>${baslik}</b><small>Nakit ya da havaleyse paranın geldiği yer, kredi kartıysa taksit ve kart</small></div>
     <div class="parca ak-parca">
-      <div class="parca-bas"><div class="parca-tur" role="radiogroup" aria-label="Ödeme türü">${[['nakit', 'Nakit / havale'], ['kart', 'Kredi kartı']].map(([tr, ad]) => html`<button key=${tr} type="button" role="radio" aria-checked=${ak.tur === tr} class=${ak.tur === tr ? 'secili' : ''} onClick=${() => akTur(tr)}><${Ikon} ad=${tr} boyut=${14} />${ad}</button>`)}</div></div>
+      <div class="parca-bas">${parcaTurDugmeleri(ak, 'Ödeme türü', akTur)}</div>
       <div class="parca-satir">
-        ${ak.tur === 'nakit'
-          ? html`<select aria-label="Paranın geldiği yer" value=${ak.yer} onChange=${(e) => akDegis({ yer: e.currentTarget.value })}>
-              <option value="">Para nereye geldi?</option>${NAKIT_YERLERI.map((y, j) => html`<option key=${y} value=${y}>${j === 0 ? y + ' (nakit)' : y + ' (havale / EFT)'}</option>`)}</select>`
-          : html`<select aria-label="Tek çekim ya da taksit sayısı" value=${ak.taksit || ''} onChange=${(e) => akTaksit(Number(e.currentTarget.value) || null)}>
-              <option value="">Tek çekim mi, kaç taksit?</option>${TAKSIT_SAYILARI.map((n) => html`<option key=${n} value=${n}>${n > 1 ? n + ' taksit' : 'Tek çekim'}</option>`)}</select>
-            ${ak.taksit > 1 && kartProgramlari(ak.taksit).length ? html`<select aria-label="Kart programı" value=${ak.program} onChange=${(e) => akDegis({ program: e.currentTarget.value })}>
-              <option value="">Hangi kartla?</option>${kartProgramlari(ak.taksit).map((pr) => html`<option key=${pr.ad} value=${pr.ad}>${pr.ad} · vade farkı ${oranYaz(pr.oranlar[ak.taksit])}</option>`)}</select>` : null}`}
+        ${parcaSecimleri(ak, akDegis, akTaksit)}
         <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label=${tutarAd} placeholder=${tutarAd} value=${akMetin}
           onInput=${(e) => { const v = e.currentTarget.value; akDegis({ metin: v, elle: odemeSor !== 'tahsil' || v.trim() !== '' }); }} onKeyDown=${(e) => { if (e.key === 'Enter') kaydet(); }} /><b>TL</b></span>
       </div>
@@ -1449,10 +1492,10 @@ function TeklifDetay({ k, id, yeni }) {
       alttaki=${html`<button class="btn" onClick=${() => setVazgecSor(false)}>Hayır, açık kalsın</button><button class="btn btn-tehlike" onClick=${vazgecKaydet}>Açık hesabı iptal et</button>`}>
       <p class="soluk">Teklif reddedilir, satışlardan ve açık hesaplardan çıkar; fiyat sabitlemesi biter. Alınan kapora${kapora ? ` (${parcaYazi({ ...kapora, kapora: false }, true)})` : ''} kayıtta kalır; iade edildiyse ya da kaldıysa nota yazın.</p>
       <textarea class="girdi" rows="3" style="width:100%;margin-top:10px" placeholder="Not (isteğe bağlı): ör. kapora iade edildi" value=${vazgecNot} onInput=${(e) => setVazgecNot(e.target.value)}></textarea><//>` : null}
-    ${odemeSor ? html`<${Modal} baslik=${odemeSor === 'tahsil' ? 'Tahsilat' : kaporaAdim ? 'Açık hesap · kapora' : kartAdim ? 'Kredi kartı' : nakitAdim ? 'Nakit / havale' : parcaAdim ? 'Parçalı ödeme' : odemeSor === 'satis' ? 'Satış oldu' : 'Ödeme şekli'}
+    ${odemeSor ? html`<${Modal} baslik=${odemeSor === 'tahsil' ? 'Tahsilat' : kaporaAdim ? 'Açık hesap · kapora' : kartAdim ? (kartDebit ? 'Banka kartı (debit)' : kartTur === 'kredi' ? 'Kredi kartı' : 'Kart') : nakitAdim ? 'Nakit / havale' : parcaAdim ? 'Parçalı ödeme' : odemeSor === 'satis' ? 'Satış oldu' : 'Ödeme şekli'}
       alt=${`${gizli ? t.sube + ' şubesinin teklifi' : t.musteri.ad} · ${odemeSor === 'tahsil' ? `açık hesap · kalan ${tlKurus(acikSimdi)} peşin`
         : kaporaAdim ? `teklif ${tl(h.genel)} · kaporanın tutarı ve nasıl alındığı`
-        : `${kartAdim ? 'peşin ' : nakitAdim || parcaAdim ? 'teklif ' : ''}${tl(h.genel)} · ${nakitAdim ? 'alınan tutar ve paranın geldiği yer' : parcaAdim ? 'her parçanın tutarı ve nereye ödendiği' : !kartAdim ? 'müşteri nasıl ödedi?' : !kartN ? 'tek çekim mi, kaç taksit?' : kartN > 1 ? kartN + ' taksit' : 'tek çekim'}`}`} kapat=${odemeKapat}
+        : `${kartAdim ? 'peşin ' : nakitAdim || parcaAdim ? 'teklif ' : ''}${tl(h.genel)} · ${nakitAdim ? 'alınan tutar ve paranın geldiği yer' : parcaAdim ? 'her parçanın tutarı ve nereye ödendiği' : !kartAdim ? 'müşteri nasıl ödedi?' : !kartTur ? 'banka kartı mı, kredi kartı mı?' : kartDebit ? 'tek çekim' : !kartN ? 'tek çekim mi, kaç taksit?' : kartN > 1 ? kartN + ' taksit' : 'tek çekim'}`}`} kapat=${odemeKapat}
       alttaki=${odemeSor === 'tahsil' ? html`<button class="btn" style="margin-right:auto" onClick=${odemeKapat}>Vazgeç</button>
         <button class="btn btn-ana" disabled=${!!tahsilHata} title=${tahsilHata} onClick=${tahsilKaydet}><${Ikon} ad="onay" boyut=${15} />${tahsilKapanir ? 'Kaydet, hesabı kapat' : 'Tahsilatı kaydet'}</button>`
         : kaporaAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => setKaporaAdim(false)}><${Ikon} ad="sol" boyut=${15} />Geri</button>
@@ -1461,8 +1504,8 @@ function TeklifDetay({ k, id, yeni }) {
         <button class="btn btn-ana" disabled=${!!parcaHata} title=${parcaHata} onClick=${parcaKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>`
         : nakitAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => setNakitAdim(false)}><${Ikon} ad="sol" boyut=${15} />Geri</button>
         <button class="btn btn-ana" disabled=${!!nakitHata || !nakitYer} title=${nakitYer ? '' : 'Önce paranın geldiği yeri seçin'} onClick=${nakitKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>`
-        : kartAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => (kartN ? setKartN(null) : setKartAdim(false))}><${Ikon} ad="sol" boyut=${15} />Geri</button>
-        ${kartN ? html`<button class="btn btn-ana" disabled=${!!kartHata} onClick=${kartKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>` : null}` : null}>
+        : kartAdim ? html`<button class="btn" style="margin-right:auto" onClick=${() => (kartN ? setKartN(null) : kartTur ? setKartTur('') : setKartAdim(false))}><${Ikon} ad="sol" boyut=${15} />Geri</button>
+        ${kartSecildi ? html`<button class="btn btn-ana" disabled=${!!kartHata} onClick=${kartKaydet}><${Ikon} ad="onay" boyut=${15} />${odemeSor === 'satis' ? 'Satışı kapat' : 'Kaydet'}</button>` : null}` : null}>
       ${odemeSor === 'tahsil' && ak
         ? html`${akGirdi('Ödeme nasıl alındı?', 'Alınan tutar', tahsilKaydet)}
           <div class="parca-ozet">
@@ -1472,7 +1515,7 @@ function TeklifDetay({ k, id, yeni }) {
           </div>
           ${tahsilKusurat && akPesin > 0 ? html`<label class="ak-kapat"><input type="checkbox" checked=${!!ak.kapat} onChange=${(e) => akDegis({ kapat: e.currentTarget.checked })} /><span>Hesabı kapat · kalan ${tlKurus(tahsilSonra)} küsürat sayılır</span></label>` : null}
           <small class=${'kart-not' + (tahsilHata ? ' hata' : '')}>${tahsilHata || (tahsilKapanir ? 'Kayıtla açık hesap kapanır; ödeme kapora ve tahsilatlarla parçalı olarak yazar.' : 'Hesap açık kalır; kalan ödendikçe yeni tahsilat girilir.')}</small>
-          <p class="ipucu" style="margin-top:14px">Tutar kalanı kendiliğinden alır; kartta kalana vade farkı eklenir, küsüratı elle düzeltebilirsiniz. Kalandan az alınırsa hesap açık kalır. Raporda tahsilat kendi ödeme kutusunda (nakit / havale, tek çekim, taksitli) sayılır.</p>`
+          <p class="ipucu" style="margin-top:14px">Tutar kalanı kendiliğinden alır; kartta kalana vade farkı eklenir, küsüratı elle düzeltebilirsiniz. Kalandan az alınırsa hesap açık kalır. Raporda tahsilat kendi ödeme kutusunda (nakit / havale, banka kartı, kredi kartı tek çekim, taksitli) sayılır.</p>`
         : kaporaAdim && ak
         ? html`${akGirdi('Kapora nasıl alındı?', ak.tur === 'kart' ? 'Kartla çekilen kapora' : 'Kapora tutarı', kaporaKaydet)}
           <label class="kart-girdi-satir ak-gun"><span><b>Kalan ne zamana kadar ödenecek?</b><small>Önerilen: ayın son günü</small></span>
@@ -1488,16 +1531,10 @@ function TeklifDetay({ k, id, yeni }) {
         : parcaAdim
         ? html`<div class="parcalar">${parcaHesap.map((x, i) => html`<div class="parca" key=${i}>
             <div class="parca-bas"><b>${i + 1}. parça</b>
-              <div class="parca-tur" role="radiogroup" aria-label=${`${i + 1}. parçanın ödeme türü`}>${[['nakit', 'Nakit / havale'], ['kart', 'Kredi kartı']].map(([tr, ad]) => html`<button key=${tr} type="button" role="radio" aria-checked=${x.tur === tr} class=${x.tur === tr ? 'secili' : ''} onClick=${() => parcaTur(i, tr)}><${Ikon} ad=${tr} boyut=${14} />${ad}</button>`)}</div>
+              ${parcaTurDugmeleri(x, `${i + 1}. parçanın ödeme türü`, (tr) => parcaTur(i, tr))}
               ${parcalar.length > 2 ? html`<button type="button" class="ikon-btn parca-sil" aria-label=${`${i + 1}. parçayı sil`} title="Parçayı sil" onClick=${() => parcaSil(i)}><${Ikon} ad="cop" boyut=${15} /></button>` : null}</div>
             <div class="parca-satir">
-              ${x.tur === 'nakit'
-                ? html`<select aria-label="Paranın geldiği yer" value=${x.yer} onChange=${(e) => parcaDegis(i, { yer: e.currentTarget.value })}>
-                    <option value="">Para nereye geldi?</option>${NAKIT_YERLERI.map((y, j) => html`<option key=${y} value=${y}>${j === 0 ? y + ' (nakit)' : y + ' (havale / EFT)'}</option>`)}</select>`
-                : html`<select aria-label="Tek çekim ya da taksit sayısı" value=${x.taksit || ''} onChange=${(e) => parcaTaksit(i, Number(e.currentTarget.value) || null)}>
-                    <option value="">Tek çekim mi, kaç taksit?</option>${TAKSIT_SAYILARI.map((n) => html`<option key=${n} value=${n}>${n > 1 ? n + ' taksit' : 'Tek çekim'}</option>`)}</select>
-                  ${x.taksit > 1 && kartProgramlari(x.taksit).length ? html`<select aria-label="Kart programı" value=${x.program} onChange=${(e) => parcaDegis(i, { program: e.currentTarget.value })}>
-                    <option value="">Hangi kartla?</option>${kartProgramlari(x.taksit).map((p) => html`<option key=${p.ad} value=${p.ad}>${p.ad} · vade farkı ${oranYaz(p.oranlar[x.taksit])}</option>`)}</select>` : null}`}
+              ${parcaSecimleri(x, (alan) => parcaDegis(i, alan), (n) => parcaTaksit(i, n))}
               <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label=${x.tur === 'nakit' ? `${i + 1}. parça: alınan tutar` : `${i + 1}. parça: kartla çekilen tutar`} value=${x.metin}
                 onInput=${(e) => { const v = e.currentTarget.value; parcaDegis(i, { metin: v, elle: v.trim() !== '' }); }} onKeyDown=${(e) => { if (e.key === 'Enter') parcaKaydet(); }} /><b>TL</b></span>
             </div>
@@ -1510,7 +1547,7 @@ function TeklifDetay({ k, id, yeni }) {
             <div class="toplam"><span>Toplam alınan <small>vade farkı dahil · raporda satış tutarı</small></span><b>${tlKurus(parcaToplam)}</b></div>
           </div>
           <small class=${'kart-not' + (parcaHata ? ' hata' : '')}>${parcaHata || (Math.abs(parcaFark) >= 0.5 ? `Teklif tutarına göre fark ${parcaFark > 0 ? '+' : '−'}${tlKurus(kurus(Math.abs(parcaFark)))}` : 'Parçalar teklif tutarını karşılıyor')}</small>
-          <p class="ipucu" style="margin-top:14px">Son parça kalanı kendiliğinden alır; kartta kalan peşin tutara vade farkı eklenir, küsüratı elle düzeltebilirsiniz. Parçaların peşin karşılığı teklif tutarından en çok ${tl(NAKIT_OYNAMA)} oynayabilir. Raporda her parça kendi kutusunda (nakit / havale, tek çekim, taksitli) sayılır; satış tutarı parçaların toplamıdır.</p>`
+          <p class="ipucu" style="margin-top:14px">Son parça kalanı kendiliğinden alır; kartta kalan peşin tutara vade farkı eklenir, küsüratı elle düzeltebilirsiniz. Parçaların peşin karşılığı teklif tutarından en çok ${tl(NAKIT_OYNAMA)} oynayabilir. Raporda her parça kendi kutusunda (nakit / havale, banka kartı, kredi kartı tek çekim, taksitli) sayılır; satış tutarı parçaların toplamıdır.</p>`
         : nakitAdim
         ? html`<div class="kart-adim-bas"><b>Para nereye geldi?</b><small>Nakitse mağaza kasası, havale ya da EFT ise banka</small></div>
           <div class="nakit-yerler" role="radiogroup" aria-label="Paranın geldiği yer">${NAKIT_YERLERI.map((y, i) => html`<button key=${y} type="button" role="radio" aria-checked=${nakitYer === y} class=${'nakit-yer' + (i === 0 ? ' kasa' : '') + (nakitYer === y ? ' secili' : '')} onClick=${() => setNakitYer(y)}>
@@ -1519,23 +1556,32 @@ function TeklifDetay({ k, id, yeni }) {
             <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label="Alınan tutar" value=${nakitMetin} onInput=${(e) => setNakitMetin(e.currentTarget.value)} onKeyDown=${(e) => { if (e.key === 'Enter') nakitKaydet(); }} /><b>TL</b></span></label>
           <small class=${'kart-not' + (nakitHata ? ' hata' : '')}>${nakitHata || `Teklif tutarı ${tl(h.genel)}${Math.abs(nakitFark) >= 0.5 ? ` · fark ${nakitFark > 0 ? '+' : '−'}${tlKurus(Math.abs(nakitFark))}` : ''}`}</small>
           <p class="ipucu" style="margin-top:14px">Teklif tutarından en çok ${tl(NAKIT_OYNAMA)} oynanabilir; daha büyük indirim teklifte iskontoyla verilir. Raporda satış tutarı olarak alınan bu tutar, paranın geldiği yerle yazar.</p>`
-        : kartAdim && !kartN
-        ? html`<div class="taksit-secim">${TAKSIT_SAYILARI.map((n) => html`<button class=${'secim' + (t.odeme === 'kart' && Number(t.taksit) === n ? ' secili' : '')} onClick=${() => kartSec(n)}>
-            <b>${n > 1 ? `${n} taksit` : 'Tek çekim'}</b></button>`)}</div>
+        : kartAdim && !kartTur
+        ? html`<div class="secim-kutu odeme-secim">
+            <button class=${'secim' + (t.odeme === 'kart' && debitMi(t) ? ' secili' : '')} onClick=${debitSec}>
+              <b><${Ikon} ad="kart" boyut=${18} />Banka kartı (debit)</b><small>Tek çekim · komisyon ${oranYaz(debitOrani())}${h.genel > 0 ? ` · ${tl(kartTutari(h.genel, 1, '', 'debit'))}` : ''}</small></button>
+            <button class=${'secim' + (t.odeme === 'kart' && !debitMi(t) ? ' secili' : '')} onClick=${krediSec}>
+              <b><${Ikon} ad="kart" boyut=${18} />Kredi kartı</b><small>Tek çekim ya da taksit; vade farkı kartın bankasına göre</small></button></div>
           <p class="ipucu" style="margin-top:12px">Sonraki adımda kartla çekilecek tutar çıkar; küsüratı orada elle düzeltebilirsiniz.</p>`
+        : kartAdim && !kartDebit && !kartN
+        ? html`<div class="taksit-secim">${TAKSIT_SAYILARI.map((n) => html`<button class=${'secim' + (t.odeme === 'kart' && !debitMi(t) && Number(t.taksit) === n ? ' secili' : '')} onClick=${() => kartSec(n)}>
+            <b>${n > 1 ? `${n} taksit` : 'Tek çekim'}</b></button>`)}</div>
+          <p class="ipucu" style="margin-top:12px">Sonraki adımda kart seçilir, kartla çekilecek tutar çıkar; küsüratı orada elle düzeltebilirsiniz.</p>`
         : kartAdim
-        ? html`${kartPrVar
-            ? html`<div class="kart-adim-bas"><b>Hangi kartla?</b><small>${kartN} taksit toplamı · ${TAKSIT.ay} banka oranları</small></div>
-              <div class="kart-programlar" role="radiogroup" aria-label="Kart programı">${kartProgramlari(kartN).map((p) => { const top = kartTutari(h.genel, kartN, p.ad); const sec = kartPr === p.ad; return html`<button key=${p.ad} type="button" role="radio" aria-checked=${sec} class=${'kart-program' + (sec ? ' secili' : '')} title=${p.banka || p.ad} onClick=${() => programSec(p.ad)}>
-                <span><b>${p.ad}</b><small>vade farkı ${oranYaz(p.oranlar[kartN])}</small></span>
-                <span><b class="kp-tutar">${tl(top)}</b><small>aylık ${tl(top / kartN)}</small></span></button>`; })}</div>`
-            : html`<div class="kart-adim-bas"><b>${kartN > 1 ? kartN + ' taksit' : 'Tek çekim'}</b>${kartN === 1 ? html`<small>peşin ${tl(h.genel)} + vade farkı ${oranYaz(TAKSIT && TAKSIT.tekCekim)}</small>` : null}</div>`}
-          ${kartN === 1 || kartPr || !kartPrVar ? html`<label class="kart-girdi-satir" id="kart-tutar"><span><b>Kartla çekilen tutar</b><small>Küsüratı elle düzeltebilirsiniz</small></span>
+        ? html`${kartDebit
+            ? html`<div class="kart-adim-bas"><b>Banka kartı (debit) · tek çekim</b><small>peşin ${tl(h.genel)} + komisyon ${oranYaz(debitOrani())}</small></div>`
+            : kartPrVar
+            ? html`<div class="kart-adim-bas"><b>Hangi kartla?</b><small>${kartN > 1 ? kartN + ' taksit' : 'tek çekim'} toplamı · ${(TAKSIT && TAKSIT.ay) || ''} banka oranları</small></div>
+              <div class="kart-programlar" role="radiogroup" aria-label="Kart programı">${kartProgramlari(kartN).map((p) => { const top = kartTutari(h.genel, kartN, p.ad); const sec = kartPr === p.ad; return html`<button key=${p.ad} type="button" role="radio" aria-checked=${sec} class=${'kart-program' + (sec ? ' secili' : '')} title=${p.diger ? 'Listede olmayan kredi kartı (genel tek çekim oranı)' : p.genel ? `${p.banka || p.ad}: tek çekim oranı listede yok, genel oran` : p.banka || p.ad} onClick=${() => programSec(p.ad)}>
+                <span><b>${p.ad}</b><small>vade farkı ${oranYaz(p.oranlar[kartN])}${p.genel && !p.diger ? ' · genel' : ''}</small></span>
+                <span><b class="kp-tutar">${tl(top)}</b><small>${kartN > 1 ? `aylık ${tl(top / kartN)}` : 'tek çekim'}</small></span></button>`; })}</div>`
+            : html`<div class="kart-adim-bas"><b>${kartN > 1 ? kartN + ' taksit' : 'Tek çekim'}</b>${kartN === 1 ? html`<small>peşin ${tl(h.genel)} + vade farkı ${oranYaz(kartOrani(1, ''))}</small>` : null}</div>`}
+          ${kartDebit || kartPr || !kartPrVar ? html`<label class="kart-girdi-satir" id="kart-tutar"><span><b>Kartla çekilen tutar</b><small>Küsüratı elle düzeltebilirsiniz</small></span>
               <span class="kart-girdi"><input inputmode="decimal" autocomplete="off" aria-label="Kartla çekilen tutar" value=${kartMetin} onInput=${(e) => setKartMetin(e.currentTarget.value)} onKeyDown=${(e) => { if (e.key === 'Enter') kartKaydet(); }} /><b>TL</b></span></label>
             <small class=${'kart-not' + (kartHata ? ' hata' : '')}>${kartHata || [kartHes > 0 ? `Hesaplanan ${tl(kartHes)}${Math.abs(kartFark) >= 0.5 ? ` · fark ${kartFark > 0 ? '+' : '−'}${tlKurus(Math.abs(kartFark))}` : ''}` : '', kartN > 1 && kartSayi > 0 ? `aylık ${tlKurus(Math.round((kartSayi / kartN) * 100) / 100)}` : ''].filter(Boolean).join(' · ')}</small>` : null}
           <p class="ipucu" style="margin-top:14px">Hesaplanan tutardan en çok ${tl(KART_OYNAMA)} oynanabilir. Raporda satış tutarı olarak kartla çekilen bu tutar yazar.</p>`
-        : html`<div class="secim-kutu odeme-secim">${Object.entries(ODEMELER).map(([o, ad]) => html`<button class=${'secim' + (o === 'parcali' || o === 'acik' ? ' ' + o : '') + (t.odeme === o ? ' secili' : '')} onClick=${() => (o === 'kart' ? setKartAdim(true) : o === 'parcali' ? parcaAc() : o === 'acik' ? kaporaAc() : nakitAc())}>
-            <b><${Ikon} ad=${o} boyut=${18} />${ad}</b><small>${o === 'kart' ? 'Taksit sayısı ve kartla çekilen tutar sonraki adımda' : o === 'parcali' ? 'Bir kısmı nakit, bir kısmı kartla (ya da iki kartla); her parçanın tutarı sonraki adımda' : o === 'acik' ? 'Müşteri fiyatı sabitlemek için kapora bıraktı, kalanı sonra (ay içinde) ödeyecek; kaporanın tutarı ve nasıl alındığı sonraki adımda' : 'Alınan tutar ve paranın geldiği yer (mağaza kasa ya da banka) sonraki adımda'}</small></button>`)}</div>
+        : html`<div class="secim-kutu odeme-secim">${Object.entries(ODEMELER).map(([o, ad]) => html`<button class=${'secim' + (o === 'parcali' || o === 'acik' ? ' ' + o : '') + (t.odeme === o ? ' secili' : '')} onClick=${() => (o === 'kart' ? (setKartTur(''), setKartN(null), setKartAdim(true)) : o === 'parcali' ? parcaAc() : o === 'acik' ? kaporaAc() : nakitAc())}>
+            <b><${Ikon} ad=${o} boyut=${18} />${ad}</b><small>${o === 'kart' ? 'Banka kartı (debit) mı, kredi kartı mı; taksit, kart ve kartla çekilen tutar sonraki adımda' : o === 'parcali' ? 'Bir kısmı nakit, bir kısmı kartla (ya da iki kartla); her parçanın tutarı sonraki adımda' : o === 'acik' ? 'Müşteri fiyatı sabitlemek için kapora bıraktı, kalanı sonra (ay içinde) ödeyecek; kaporanın tutarı ve nasıl alındığı sonraki adımda' : 'Alınan tutar ve paranın geldiği yer (mağaza kasa ya da banka) sonraki adımda'}</small></button>`)}</div>
           <p class="ipucu" style="margin-top:12px">Satış raporda ödeme şekliyle görünür; açık hesaplar raporda ayrıca listelenir.</p>`}
     <//>` : null}
   </div>`;
