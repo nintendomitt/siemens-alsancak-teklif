@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=38';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=38';
+import { DEMO_KATALOG } from './katalog.js?v=39';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=39';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -343,6 +343,10 @@ async function ozelCek() {
 // aynı"): ürün kendi koduyla (katalogda yoksa satırdaki ad ve kategoriyle) açılır, teklif fiyatı bu fiyattır. İki fiyat yönteminde de
 // iskonto girilmez, ek iskonto ve elle tutar yansımaz (satirSabit), kampanyaya ve eşiğe girmez (kampanyaDisi); taksit her zamanki
 // oranlarla bu nakit fiyattan hesaplanır. Aylık yükleme bu satırları silmez (sabit_fiyat.py ile yönetilir).
+// Siemens online taksitli fiyat (liste 'online'; Şeref, 12 Ara 2026, kahve-süpürge listesinin yeşil sütunu: "Siemens online taksitli",
+// "Bonus 8 taksit diğer kartlar 5 taksit"): kampanyalı ürün gibi kurulur (fiyat bu fiyattan, iskontosuz; kampanyaya ve eşiğe girmez).
+// Net toptan teklifinde müşteriye "Siemens online taksitli" yazar; bu ürünlerin taksiti mağazanın banka oranlarıyla hesaplanmaz,
+// ödeme tablosu bu ürünler hariç tutarı gösterir (onlineTutari, musteri.js TaksitTablosu).
 function ozelUygula(d, satirlar) {
   const urunler = d.katalog.urunler;
   const bul = new Map(urunler.map((u) => [u.kod, u]));
@@ -352,7 +356,7 @@ function ozelUygula(d, satirlar) {
     if (!(fiyat > 0) || !r.kod) continue;
     const per = sayi_(r.perakende) > 0 ? sayi_(r.perakende) : null;
     const ozel = { liste: r.liste, fiyat, adet: sayi_(r.adet), web: sayi_(r.web) > 0 ? sayi_(r.web) : null, aciklama: r.aciklama || '', ay: r.ay || '' };
-    if (r.liste === 'kampanya' || r.liste === 'dinamik' || r.liste === 'sabit') {
+    if (r.liste === 'kampanya' || r.liste === 'dinamik' || r.liste === 'sabit' || r.liste === 'online') {
       let u = bul.get(r.kod);
       if (!u) {
         u = { kod: r.kod, ad: r.ad || r.kod, kategori: r.kategori || kategoriTahmin(r.kod), seri: '', gorsel: null, ozellik: [], oneCikan: [], kaynak: 'ozel', perakende: null, toptan: null };
@@ -378,15 +382,20 @@ function ozelUygula(d, satirlar) {
   }
   d.katalog.ozelVar = urunler.some((u) => u.ozel);
 }
-// teklif satırının özel fiyat listesi (kampanya, ex, dinamik) ya da undefined: satıra yazılır, müşteri linki ve teklif ekranı bunu gösterir
+// teklif satırının özel fiyat listesi (kampanya, online, ex, dinamik, sabit) ya da undefined: satıra yazılır, müşteri linki ve teklif ekranı bunu gösterir
 export const ozelListe = (u) => (u && u.ozel ? u.ozel.liste : undefined);
 // görsel ve ad için ürün: EX satırı ("<kod>-EX") listeden kalkmışsa asıl ürün
 export const urunGorunum = (kod) => urunBul(kod) || (/-EX$/.test(String(kod)) ? urunBul(String(kod).slice(0, -3)) : undefined);
 // satır özel fiyatlı mı: satıra yazılmış liste (teklif anı) ya da ürünün bugünkü listesi
 // teklif satırı özel fiyatlı mı: satırın kendi işaretine bakılır (ürün sonradan listeye girdiyse eski satır net toptanla kalır)
 export const ozelSatirMi = (x) => !!(x && x.liste);
-// kampanyaya girmeyen özel liste: kampanyalı ürün, EX stok ve sabit fiyat (dinamik listedeki özel fiyatlı ürün kampanyaya girer)
-export const kampanyaDisi = (liste) => liste === 'kampanya' || liste === 'ex' || liste === 'sabit';
+// kampanyaya girmeyen özel liste: kampanyalı ürün, Siemens online taksitli ürün, EX stok ve sabit fiyat (dinamik listedeki özel
+// fiyatlı ürün kampanyaya girer)
+export const kampanyaDisi = (liste) => liste === 'kampanya' || liste === 'online' || liste === 'ex' || liste === 'sabit';
+// Siemens online taksitli satırların tutarı (yalnız net toptan teklifinde; perakende teklifinde özel liste kullanılmaz). Bu satırlar
+// kilitli olduğundan (satirSabit) ek iskonto ve elle toplam onlara yansımaz: tutarları genel toplamın içinde aynen durur.
+export const ONLINE_TAKSIT = 'Bonus kartlara 8, diğer kartlara 5 taksit';
+export const onlineTutari = (satirlar, maliyetli) => (maliyetli ? (satirlar || []).reduce((a, s) => a + (s.liste === 'online' ? s.toplam : 0), 0) : 0);
 // teklif toptanı kaydı olmayan kalemler (eski teklif ya da toptan yetkisi olmayan birinin eklediği ürün): güncel listeden
 function toptanTamamla(d) {
   const bul = new Map(d.katalog.urunler.map((u) => [u.kod, u]));

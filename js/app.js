@@ -6,15 +6,15 @@ import {
   kategoriler, kategoriKisa, aktifKullanici, yoneticiMi, tumunuGorur, gorunurTeklifler, kullaniciBul, gercekDurum,
   fiyatKarsilastir, musteriLinki, waLink, sayiOku, girisYap, cikisYap, sifreDegistir, sifreVer, kullaniciOlustur, yeniTeklifNo, useCakisma, hataBildirici, kullaniciAdi,
   kampanyaHesapla, kampanyaDurumu, slotUyar, sayi, toptanAl, toptanOrani, kategoriSira, musteriGizli,
-  teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban,
+  teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban, onlineTutari, ONLINE_TAKSIT,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
-} from './temel.js?v=38';
-import { TAKSIT } from './taksit.js?v=38';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=38';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=38';
-import { ListeYukle, sablonIndir } from './yukle.js?v=38';
-import { Raporlar } from './rapor.js?v=38';
+} from './temel.js?v=39';
+import { TAKSIT } from './taksit.js?v=39';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=39';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=39';
+import { ListeYukle, sablonIndir } from './yukle.js?v=39';
+import { Raporlar } from './rapor.js?v=39';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -420,8 +420,9 @@ function UrunArama({ urunler, ekle, toptanGor, baslangic, istek }) {
   const kutu = useRef(null);
   const girdi = useRef(null);
   const katlar = useMemo(() => kategoriler(urunler), [urunler]);
-  // özel fiyat listeleri ayrı süzgeç: "ozel:sabit" (Sabit fiyat), "ozel:dinamik" (Özel fiyat), "ozel:kampanya", "ozel:ex"
-  const ozelSayi = useMemo(() => Object.fromEntries(['sabit', 'dinamik', 'kampanya', 'ex'].map((l) => [l, urunler.filter((u) => u.ozel && u.ozel.liste === l && u.perakende && !u.pasif).length])), [urunler]);
+  // özel fiyat listeleri ayrı süzgeç: "ozel:sabit" (Sabit fiyat), "ozel:dinamik" (Özel fiyat), "ozel:kampanya", "ozel:online"
+  // (Siemens online taksitli), "ozel:ex"
+  const ozelSayi = useMemo(() => Object.fromEntries(['sabit', 'dinamik', 'kampanya', 'online', 'ex'].map((l) => [l, urunler.filter((u) => u.ozel && u.ozel.liste === l && u.perakende && !u.pasif).length])), [urunler]);
   const sonuc = useMemo(() => {
     if (yuva) return urunAra(urunler, q, kat, 60).filter((u) => slotUyar(yuva.slot, u)).slice(0, 40);
     const ozelKat = kat && kat.startsWith('ozel:') ? kat.slice(5) : null;
@@ -452,13 +453,13 @@ function UrunArama({ urunler, ekle, toptanGor, baslangic, istek }) {
         onInput=${(e) => { setQ(e.target.value); setAcik(true); }} onFocus=${() => setAcik(true)} onKeyDown=${tus} aria-label="Ürün ara" />
       ${q ? html`<button class="ikon-btn temizle" onClick=${() => { setQ(''); if (girdi.current) girdi.current.focus(); }} aria-label="Temizle"><${Ikon} ad="kapat" boyut=${16} /></button>` : null}
     </div>
-    <div class="kat-cipler">${[['ozel:sabit', 'Sabit fiyat', ozelSayi.sabit, 'chip-sabit', 'Nakit en dip sabit fiyat: iskonto ve kampanya yok, taksit her zamanki oranlarla'], ['ozel:dinamik', 'Özel fiyat', ozelSayi.dinamik, 'chip-dinamik', 'Dinamik listedeki özel fiyatlı ürünler (mağaza ve reklam fiyatı)'], ['ozel:kampanya', 'Kampanyalı', ozelSayi.kampanya, 'chip-ozel', 'Kahve ve süpürge kampanya listesi'], ['ozel:ex', 'EX stok', ozelSayi.ex, 'chip-ex', 'Stoktaki özel fiyatlı ürünler (EX listesi)']].filter((x) => x[2]).map(([c, ad, n, sinif, baslik]) => html`<button class=${'chip ' + sinif + (kat === c ? ' aktif' : '')} title=${baslik} onClick=${() => { setKat(kat === c ? null : c); setYuva(null); setAcik(true); }}>${ad}<em>${n}</em></button>`)}
+    <div class="kat-cipler">${[['ozel:sabit', 'Sabit fiyat', ozelSayi.sabit, 'chip-sabit', 'Nakit en dip sabit fiyat: iskonto ve kampanya yok, taksit her zamanki oranlarla'], ['ozel:dinamik', 'Özel fiyat', ozelSayi.dinamik, 'chip-dinamik', 'Dinamik listedeki özel fiyatlı ürünler (mağaza ve reklam fiyatı)'], ['ozel:kampanya', 'Kampanyalı', ozelSayi.kampanya, 'chip-ozel', 'Kahve ve süpürge kampanya listesi'], ['ozel:online', 'Siemens online', ozelSayi.online, 'chip-online', 'Kahve-süpürge listesinin Siemens online taksitli ürünleri: ' + ONLINE_TAKSIT], ['ozel:ex', 'EX stok', ozelSayi.ex, 'chip-ex', 'Stoktaki özel fiyatlı ürünler (EX listesi)']].filter((x) => x[2]).map(([c, ad, n, sinif, baslik]) => html`<button class=${'chip ' + sinif + (kat === c ? ' aktif' : '')} title=${baslik} onClick=${() => { setKat(kat === c ? null : c); setYuva(null); setAcik(true); }}>${ad}<em>${n}</em></button>`)}
       ${katlar.map((c) => html`<button class=${'chip' + (kat === c ? ' aktif' : '')} onClick=${() => { setKat(kat === c ? null : c); setYuva(null); setAcik(true); }}>${kategoriKisa(c)}</button>`)}</div>
     ${acik && (q || kat || yuva) ? html`<div class="arama-sonuc" role="listbox">
       ${yuva ? html`<div class="sonuc-ust"><${Ikon} ad="etiket" boyut=${14} /><span>${yuva.ad} kampanyasına uygun ${yuva.slot.ad.toLocaleLowerCase('tr-TR')} seçenekleri</span><button class="ikon-btn" style="width:24px;height:24px" onClick=${() => setYuva(null)} aria-label="Filtreyi kaldır"><${Ikon} ad="kapat" boyut=${13} /></button></div>` : null}
       ${sonuc.length ? sonuc.map((u, i) => html`<button class=${'sonuc-satir' + (i === sec ? ' aktif' : '')} onMouseEnter=${() => setSec(i)} onClick=${() => sec_(u)} role="option">
           <${UrunGorsel} u=${u} boyut=${46} />
-          <span class="ss-orta"><span class="kod">${vurgulaKod(u.kod, q)}${u.kategori === 'Set' ? html`<span class="ss-set">SET</span>` : null}${u.ozel ? html`<span class=${'ss-ozel ' + u.ozel.liste}>${u.ozel.liste === 'ex' ? 'EX' : u.ozel.liste === 'dinamik' ? 'ÖZEL FİYAT' : u.ozel.liste === 'sabit' ? 'SABİT FİYAT' : 'KAMPANYALI'}</span>` : null}</span><span class="ss-ad">${u.ad}${u.ozel && u.ozel.aciklama ? html` · <em class="ss-not">${u.ozel.aciklama}</em>` : null}</span></span>
+          <span class="ss-orta"><span class="kod">${vurgulaKod(u.kod, q)}${u.kategori === 'Set' ? html`<span class="ss-set">SET</span>` : null}${u.ozel ? html`<span class=${'ss-ozel ' + u.ozel.liste}>${u.ozel.liste === 'ex' ? 'EX' : u.ozel.liste === 'dinamik' ? 'ÖZEL FİYAT' : u.ozel.liste === 'sabit' ? 'SABİT FİYAT' : u.ozel.liste === 'online' ? 'SIEMENS ONLINE' : 'KAMPANYALI'}</span>` : null}</span><span class="ss-ad">${u.ad}${u.ozel && u.ozel.aciklama ? html` · <em class="ss-not">${u.ozel.aciklama}</em>` : null}</span></span>
           <span class="ss-fiyat"><b>${tl(u.setFiyat || u.perakende)}</b>${u.kategori === 'Set' ? html`<small>${u.setFiyat ? 'set fiyatı · ' : ''}${(u.parcalar || []).length} ürün eklenir</small>` : null}${toptanGor && u.perakende ? html`<${ToptanEtiket} u=${u} />` : null}</span>
         </button>`) : html`<div class="bos-kucuk">${yuva ? 'Listede bu kampanyaya uygun ürün yok.' : `“${q}” için ürün bulunamadı. Kodun ilk harflerini yazmayı deneyin.`}</div>`}
       ${sonuc.length ? html`<div class="sonuc-alt"><span><kbd>↑</kbd> <kbd>↓</kbd> seç</span><span><kbd>Enter</kbd> ekle</span><span>${sonuc.length}${!yuva && sonuc.length >= (kat && !q ? 60 : 30) ? '+ sonuç · kodu uzatarak daraltın' : ' sonuç'}</span></div>` : null}
@@ -484,11 +485,12 @@ const TABAN_ADI = {
   kampanya: { ad: 'Kampanyalı fiyat', den: 'kampanyalı fiyattan', in: 'kampanyalı fiyatın', i: 'kampanyalı fiyatı' },
   ex: { ad: 'EX fiyatı', den: 'EX fiyatından', in: 'EX fiyatının', i: 'EX fiyatını' },
   sabit: { ad: 'Sabit fiyat', den: 'sabit fiyattan', in: 'sabit fiyatın', i: 'sabit fiyatı' },
+  online: { ad: 'Siemens online fiyatı', den: 'Siemens online fiyatından', in: 'Siemens online fiyatının', i: 'Siemens online fiyatını' },
 };
 const NET_TOPTAN_ADI = { ad: 'Net toptan', den: 'net toptandan', in: 'net toptanın', i: 'net toptanı' };
 const tabanAdi = (liste) => TABAN_ADI[liste] || NET_TOPTAN_ADI;
 const ozelFiyatAd = (liste) => tabanAdi(liste).ad;
-// ürün ya da satır etiketi: Özel fiyat / Kampanyalı / EX; stok ve not yalnız teklif ekranında ve ürün listesinde (müşteriye gitmez)
+// ürün ya da satır etiketi: Özel fiyat / Kampanyalı / Siemens online / EX / Sabit fiyat; stok ve not yalnız teklif ekranında ve ürün listesinde (müşteriye gitmez)
 function OzelRozet({ u, liste, stok }) {
   const l = liste || (u && u.ozel && u.ozel.liste);
   if (!l) return null;
@@ -497,6 +499,8 @@ function OzelRozet({ u, liste, stok }) {
       ? html`<span class="rozet rozet-ex" title="EX listesi: stoktaki özel fiyatlı ürün">EX</span>`
       : l === 'sabit'
         ? html`<span class="rozet rozet-sabit" title="Sabit fiyat: nakit en dip fiyat; iskonto, ek indirim ve kampanya yok, taksit her zamanki oranlarla">Sabit fiyat</span>`
+      : l === 'online'
+        ? html`<span class="rozet rozet-online" title=${'Siemens online taksitli fiyat (kahve-süpürge listesi): ' + ONLINE_TAKSIT + '. Müşteriye “Siemens online taksitli” yazar; mağazanın banka oranları bu ürüne uygulanmaz, ödeme tablosu bu ürün hariç tutardan kurulur'}>Siemens online</span>`
       : l === 'dinamik'
         ? html`<span class="rozet rozet-dinamik" title="Dinamik listedeki özel fiyat (mağaza ve reklam fiyatı); ikili kampanyalara girer">Özel fiyat</span>`
         : html`<span class="rozet rozet-ozel" title="Kahve ve süpürge kampanya listesi: fiyat kampanyalı fiyattan">Kampanyalı</span>`}
@@ -505,7 +509,7 @@ function OzelRozet({ u, liste, stok }) {
 }
 function ToptanEtiket({ u, kisa }) {
   if (u && u.ozel && u.ozel.fiyat > 0) {
-    return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'ozel-fiyat ' + u.ozel.liste} title=${ozelFiyatAd(u.ozel.liste) + ': teklif fiyatı bu fiyattan kurulur, iskonto girilmez'}>${kisa ? (u.ozel.liste === 'ex' ? 'EX ' : u.ozel.liste === 'dinamik' ? 'ÖF ' : u.ozel.liste === 'sabit' ? 'SF ' : 'KF ') : ozelFiyatAd(u.ozel.liste) + ' '}${tl(u.ozel.fiyat)}${!kisa && u.ozel.adet != null ? ` · stok ${u.ozel.adet}` : ''}</small>`;
+    return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'ozel-fiyat ' + u.ozel.liste} title=${ozelFiyatAd(u.ozel.liste) + ': teklif fiyatı bu fiyattan kurulur, iskonto girilmez'}>${kisa ? (u.ozel.liste === 'ex' ? 'EX ' : u.ozel.liste === 'dinamik' ? 'ÖF ' : u.ozel.liste === 'sabit' ? 'SF ' : u.ozel.liste === 'online' ? 'SO ' : 'KF ') : ozelFiyatAd(u.ozel.liste) + ' '}${tl(u.ozel.fiyat)}${!kisa && u.ozel.adet != null ? ` · stok ${u.ozel.adet}` : ''}</small>`;
   }
   const tp = urunMaliyet(u);
   if (!tp.toptanTahmini) return html`<small class=${kisa ? 'sp-toptan' : ''} title=${tp.toptan ? `Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik` : 'Toptan − montaj fiyat farkı + lojistik'}>${kisa ? 'NT ' : 'Net toptan '}${tl(tp.maliyet)}</small>`;
@@ -757,6 +761,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
   const adetToplam = kalemler.reduce((a, x) => a + x.adet, 0);
   const ozelSatirVar = kalemler.some((x) => x.liste);
   const sabitSatirVar = kalemler.some((x) => x.liste === 'sabit');
+  const onlineSatirVar = maliyetli && kalemler.some((x) => x.liste === 'online');
   const kampanyaDisiVar = kalemler.some((x) => kampanyaDisi(x.liste));
 
   const ekle = (u) => {
@@ -912,7 +917,7 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
             <div class="toplu-isk">${acikKalemler.length ? html`<span>Tüm satırlara iskonto</span>
               ${[0, 5, 8, 10].map((v) => html`<button class=${'chip' + (hepsi(v) ? ' aktif' : '')} onClick=${() => setKalemler((ks) => ks.map((x) => (kilitli(x) ? x : { ...x, iskonto: v })))}>${v ? yuzdeSayi(v) : maliyetli ? 'Net toptan' : 'Liste'}</button>`)}`
               : html`<span class="isk-yok"><${Ikon} ad="kilit" boyut=${14} />Bütün ürünler ${sabitAd}: iskonto yapılmaz</span>`}
-              ${maliyetli ? html`<small class="fiyat-yontem">Fiyat net toptandan (toptan − montaj farkı + lojistik); iskonto satırdan, kampanya toplamdan düşülür${ozelSatirVar ? '. Özel fiyatlı, kampanyalı, EX ve sabit fiyatlı ürünler listedeki fiyattan ve iskontosuz gelir: tüm satırlara iskonto, ek iskonto ve elle toplam bunlara yansımaz' : ''}${kampanyaDisiVar ? '. Kampanyalı, EX ve sabit fiyatlı ürün başka kampanyaya girmez' : ''}</small>`
+              ${maliyetli ? html`<small class="fiyat-yontem">Fiyat net toptandan (toptan − montaj farkı + lojistik); iskonto satırdan, kampanya toplamdan düşülür${ozelSatirVar ? '. Özel fiyatlı, kampanyalı, Siemens online, EX ve sabit fiyatlı ürünler listedeki fiyattan ve iskontosuz gelir: tüm satırlara iskonto, ek iskonto ve elle toplam bunlara yansımaz' : ''}${kampanyaDisiVar ? '. Kampanyalı, Siemens online, EX ve sabit fiyatlı ürün başka kampanyaya girmez' : ''}${onlineSatirVar ? `. Siemens online taksitli ürünün taksiti mağazanın banka oranlarıyla hesaplanmaz (${ONLINE_TAKSIT}); müşteri sayfasında ayrı yazar, ödeme tablosu bu ürünler hariç tutardan kurulur` : ''}</small>`
                 : sabitSatirVar ? html`<small class="fiyat-yontem">Sabit fiyatlı ürün nakit en dip fiyattan gelir: iskonto, ek iskonto, elle toplam ve kampanya ona yansımaz; taksit her zamanki oranlarla</small>` : null}
             </div>
             <div class="kalem-baslik"><span></span><span>Ürün</span><span>Adet</span><span>İskonto</span><span>Tutar</span><span></span></div>
@@ -1463,7 +1468,7 @@ function TeklifDetay({ k, id, yeni }) {
             : html`<div class=${'oz-kar ' + (h.kar < 0 ? 'kirmizi' : h.karOran < 0.05 ? 'amber' : '')}><span>Kâr (${h.satirlar.some((x) => x.maliyet > 0) ? 'maliyete' : 'toptana'} göre${h.kampanya ? ', hak ediş dahil' : ''})</span><b>${tl(h.kar)} · ${yuzde(h.karOran)}</b></div>`) : null}
         ${toptanGor && h.tahmini ? html`<div class="oz-tahmini"><${Ikon} ad="uyari" boyut=${14} /><span>${h.tahmini} üründe toptan fiyatı yok; bu ürünlerde perakende × ${yuzde(toptanOrani())} alındı, kâr tahminidir.</span></div>` : null}
         </div>
-        <div class="taksit-ic"><${TaksitTablosu} tutar=${h.genel} /></div>
+        <div class="taksit-ic"><${TaksitTablosu} tutar=${h.genel} online=${onlineTutari(h.satirlar, maliyetli)} /></div>
       </section>
       <div class="detay-sag">
         <section class="kart"><div class="kart-govde" style="display:grid;gap:12px">
@@ -1852,8 +1857,9 @@ function Urunler({ k, yukleAc }) {
   const urunler = db.katalog.urunler.filter((u) => u.perakende && !u.pasif);
   const katlar = kategoriler(urunler);
   const toptansiz = urunler.filter((u) => u.kategori !== 'Set' && toptanAl(u).toptanTahmini);
-  // özel fiyat listeleri: dinamik listedeki özel fiyatlar, kampanyalı ürünler (kahve, süpürge) ve EX stok; süzgeç adı "ozel:<liste>"
-  const ozelSay = Object.fromEntries(['sabit', 'dinamik', 'kampanya', 'ex'].map((l) => [l, urunler.filter((u) => u.ozel && u.ozel.liste === l).length]));
+  // özel fiyat listeleri: dinamik listedeki özel fiyatlar, kampanyalı ve Siemens online taksitli ürünler (kahve, süpürge) ve EX stok;
+  // süzgeç adı "ozel:<liste>"
+  const ozelSay = Object.fromEntries(['sabit', 'dinamik', 'kampanya', 'online', 'ex'].map((l) => [l, urunler.filter((u) => u.ozel && u.ozel.liste === l).length]));
   const ozelAy = ((urunler.find((u) => u.ozel && u.ozel.ay) || {}).ozel || {}).ay;
   const ozelKat = kat && kat.startsWith('ozel:') ? kat.slice(5) : null;
   const sanalKat = kat === 'toptansiz' || !!ozelKat; // ürün grubu olmayan süzgeç
@@ -1862,7 +1868,7 @@ function Urunler({ k, yukleAc }) {
     : urunler.filter((u) => !kat || sanalKat || u.kategori === kat).sort((a, b) => kategoriSira(a.kategori) - kategoriSira(b.kategori) || a.kod.localeCompare(b.kod));
   const liste = kat === 'toptansiz' ? tumListe.filter((u) => u.kategori !== 'Set' && toptanAl(u).toptanTahmini)
     : ozelKat ? tumListe.filter((u) => u.ozel && u.ozel.liste === ozelKat) : tumListe;
-  const katAdi = kat === 'toptansiz' ? 'Toptanı yok' : ozelKat === 'sabit' ? 'Sabit fiyat' : ozelKat === 'dinamik' ? 'Özel fiyat' : ozelKat === 'kampanya' ? 'Kampanyalı' : ozelKat === 'ex' ? 'EX stok' : kat ? kategoriKisa(kat) : '';
+  const katAdi = kat === 'toptansiz' ? 'Toptanı yok' : ozelKat === 'sabit' ? 'Sabit fiyat' : ozelKat === 'dinamik' ? 'Özel fiyat' : ozelKat === 'kampanya' ? 'Kampanyalı' : ozelKat === 'online' ? 'Siemens online' : ozelKat === 'ex' ? 'EX stok' : kat ? kategoriKisa(kat) : '';
   const s = db.katalog.surum;
   const din = db.katalog.dinamik || {};
   return html`<div>
@@ -1882,10 +1888,11 @@ function Urunler({ k, yukleAc }) {
     ${ozelSay.sabit ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>${ozelSay.sabit} sabit fiyatlı ürün</b>
       <small>Nakit en dip, değiştirilemez fiyat (ör. Rota klimalar). Teklifte iskonto girilmez, ek iskonto ve elle toplam yansımaz, kampanyaya girmez ve kampanya eşiğine sayılmaz; kartla ödemede taksit her zamanki oranlarla bu fiyattan hesaplanır.</small>
       <div class="eylem"><button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:sabit' ? null : 'ozel:sabit')}>${kat === 'ozel:sabit' ? 'Bütün ürünler' : 'Sabit fiyatlıları göster'}</button></div></div></div>` : null}
-    ${ozelSay.dinamik || ozelSay.kampanya || ozelSay.ex ? html`<div class="serit ozel"><${Ikon} ad="etiket" /><div><b>${ozelAy ? tarih(ozelAy + '-01T12:00:00', { month: 'long' }) + ' ' : ''}özel fiyat listeleri: ${[ozelSay.dinamik ? `${ozelSay.dinamik} özel fiyatlı ürün (mağaza fiyatı)` : '', ozelSay.kampanya ? `${ozelSay.kampanya} kampanyalı ürün (kahve, süpürge)` : '', ozelSay.ex ? `${ozelSay.ex} EX stok ürünü` : ''].filter(Boolean).join(', ')}</b>
-      <small>Bu ürünlerde teklif fiyatı listedeki fiyattan kurulur, iskonto girilmez (özel fiyat, kampanyalı fiyat, EX fiyatı). Özel fiyatlı ürünler ikili kampanyalara girer, kahve makinesi kampanyasına girmez; kampanyalı ve EX ürünler başka kampanyaya girmez, kampanya eşiğine sayılmaz. EX ürünleri "-EX" koduyla ayrı satırdır; stok ve teşhir notu yalnız burada ve teklif ekranında görünür, müşteriye gitmez.</small>
+    ${ozelSay.dinamik || ozelSay.kampanya || ozelSay.online || ozelSay.ex ? html`<div class="serit ozel"><${Ikon} ad="etiket" /><div><b>${ozelAy ? tarih(ozelAy + '-01T12:00:00', { month: 'long' }) + ' ' : ''}özel fiyat listeleri: ${[ozelSay.dinamik ? `${ozelSay.dinamik} özel fiyatlı ürün (mağaza fiyatı)` : '', ozelSay.kampanya ? `${ozelSay.kampanya} kampanyalı ürün (kahve, süpürge)` : '', ozelSay.online ? `${ozelSay.online} Siemens online taksitli ürün` : '', ozelSay.ex ? `${ozelSay.ex} EX stok ürünü` : ''].filter(Boolean).join(', ')}</b>
+      <small>Bu ürünlerde teklif fiyatı listedeki fiyattan kurulur, iskonto girilmez (özel fiyat, kampanyalı fiyat, Siemens online fiyatı, EX fiyatı). Özel fiyatlı ürünler ikili kampanyalara girer, kahve makinesi kampanyasına girmez; kampanyalı, Siemens online ve EX ürünler başka kampanyaya girmez, kampanya eşiğine sayılmaz. Siemens online taksitli ürünün taksiti mağazanın banka oranlarıyla hesaplanmaz (${ONLINE_TAKSIT}): müşteri sayfasında ayrı yazar. EX ürünleri "-EX" koduyla ayrı satırdır; stok ve teşhir notu yalnız burada ve teklif ekranında görünür, müşteriye gitmez.</small>
       <div class="eylem">${ozelSay.dinamik ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:dinamik' ? null : 'ozel:dinamik')}>${kat === 'ozel:dinamik' ? 'Bütün ürünler' : 'Özel fiyatlıları göster'}</button>` : null}
         ${ozelSay.kampanya ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:kampanya' ? null : 'ozel:kampanya')}>${kat === 'ozel:kampanya' ? 'Bütün ürünler' : 'Kampanyalıları göster'}</button>` : null}
+        ${ozelSay.online ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:online' ? null : 'ozel:online')}>${kat === 'ozel:online' ? 'Bütün ürünler' : 'Siemens online olanları göster'}</button>` : null}
         ${ozelSay.ex ? html`<button class="btn btn-mini" onClick=${() => setKat(kat === 'ozel:ex' ? null : 'ozel:ex')}>${kat === 'ozel:ex' ? 'Bütün ürünler' : 'EX stoğu göster'}</button>` : null}</div></div></div>` : null}
     <section class="kart">
       <div class="filtre-bar">
@@ -1898,6 +1905,7 @@ function Urunler({ k, yukleAc }) {
         ${ozelSay.sabit ? html`<${KatKutu} ikon="kilit" ad="Sabit fiyat" sayi=${ozelSay.sabit} ton="sabit" aktif=${kat === 'ozel:sabit'} tikla=${() => setKat(kat === 'ozel:sabit' ? null : 'ozel:sabit')} />` : null}
         ${ozelSay.dinamik ? html`<${KatKutu} ikon="etiket" ad="Özel fiyat" sayi=${ozelSay.dinamik} ton="dinamik" aktif=${kat === 'ozel:dinamik'} tikla=${() => setKat(kat === 'ozel:dinamik' ? null : 'ozel:dinamik')} />` : null}
         ${ozelSay.kampanya ? html`<${KatKutu} ikon="etiket" ad="Kampanyalı" sayi=${ozelSay.kampanya} ton="ozel" aktif=${kat === 'ozel:kampanya'} tikla=${() => setKat(kat === 'ozel:kampanya' ? null : 'ozel:kampanya')} />` : null}
+        ${ozelSay.online ? html`<${KatKutu} ikon="kart" ad="Siemens online" sayi=${ozelSay.online} ton="online" aktif=${kat === 'ozel:online'} tikla=${() => setKat(kat === 'ozel:online' ? null : 'ozel:online')} />` : null}
         ${ozelSay.ex ? html`<${KatKutu} ikon="kutu" ad="EX stok" sayi=${ozelSay.ex} ton="ex" aktif=${kat === 'ozel:ex'} tikla=${() => setKat(kat === 'ozel:ex' ? null : 'ozel:ex')} />` : null}
         ${katlar.map((c) => html`<${KatKutu} key=${c} ikon=${kategoriIkon(c)} ad=${kategoriKisa(c)} sayi=${urunler.filter((u) => u.kategori === c).length} aktif=${kat === c} tikla=${() => setKat(kat === c ? null : c)} />`)}
         ${toptanGor && toptansiz.length ? html`<${KatKutu} ikon="uyari" ad="Toptanı yok" sayi=${toptansiz.length} ton="amber" aktif=${kat === 'toptansiz'} tikla=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')} />` : null}

@@ -366,9 +366,12 @@ create trigger toptan_guncelleme before update on public.teklif_toptan for each 
 -- liste 'sabit': Şeref'in "nakit en dip ve değiştirilemez" fiyatı (9 Ara 2026, Rota klimalar). kod ve urun_kod ürünün kodudur; ürün
 -- katalogda yoksa uygulama satırdaki ad ve kategoriyle açar. İki fiyat yönteminde de iskonto girilmez, kampanyaya girmez; taksit her
 -- zamanki oranlarla. Aylık özel liste yüklemesi bu satırları silmez; sabit_fiyat.py ile ayrıca güncellenir.
+-- liste 'online': kahve-süpürge listesinin "Siemens online taksitli" fiyatı (Şeref, 12 Ara 2026; Bonus kartlara 8, diğer kartlara 5
+-- taksit). Kampanyalı ürün gibi kurulur; müşteriye "Siemens online taksitli" yazar, ödeme tablosu bu ürünler hariç tutarı gösterir.
+-- Kahve-süpürge listesiyle (kampanya_iki_fiyat.py) 'kampanya' satırlarıyla birlikte silinip yazılır.
 create table if not exists public.ozel_fiyat (
   kod text primary key,
-  liste text not null check (liste in ('kampanya', 'ex', 'dinamik', 'set', 'sabit')),
+  liste text not null check (liste in ('kampanya', 'ex', 'dinamik', 'set', 'sabit', 'online')),
   urun_kod text not null,
   ad text not null default '',
   kategori text not null default '',
@@ -384,7 +387,8 @@ create table if not exists public.ozel_fiyat (
 alter table public.fiyat_toptan enable row level security;
 alter table public.teklif_toptan enable row level security;
 alter table public.ozel_fiyat enable row level security;
--- eski kurulumda liste kuralı iki listelikti (kampanya, ex): üçüncü liste (dinamik, 4 Ara 2026) ve set fiyatları (8 Ara 2026) için yenilenir
+-- eski kurulumda liste kuralı iki listelikti (kampanya, ex): üçüncü liste (dinamik, 4 Ara 2026), set fiyatları (8 Ara 2026), sabit
+-- fiyat (9 Ara 2026) ve Siemens online taksitli fiyat (12 Ara 2026) için yenilenir
 do $$
 declare c text;
 begin
@@ -393,7 +397,7 @@ begin
   loop
     execute format('alter table public.ozel_fiyat drop constraint %I', c);
   end loop;
-  alter table public.ozel_fiyat add constraint ozel_fiyat_liste_check check (liste in ('kampanya', 'ex', 'dinamik', 'set', 'sabit'));
+  alter table public.ozel_fiyat add constraint ozel_fiyat_liste_check check (liste in ('kampanya', 'ex', 'dinamik', 'set', 'sabit', 'online'));
 end $$;
 
 drop policy if exists ozel_fiyat_oku on public.ozel_fiyat;

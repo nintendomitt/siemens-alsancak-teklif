@@ -1,8 +1,8 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl } from './temel.js?v=38';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=38';
-import { TAKSIT } from './taksit.js?v=38';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl, onlineTutari, ONLINE_TAKSIT } from './temel.js?v=39';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=39';
+import { TAKSIT } from './taksit.js?v=39';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 // ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)
@@ -12,16 +12,26 @@ const farkYaz = (f) => '%' + (f * 100).toLocaleString('tr-TR', { minimumFraction
 // ödeme tablosu (Şeref, 3 Ara 2026): nakit / havale peşin fiyat (kalın çerçeve); kartla tek çekim peşin × (1 + TAKSIT.tekCekim,
 // %4,25); n taksit peşin × (1 + bankanın oranı), vade farkı bankanın oranının kendisi (ör. Garanti Bonus 7 taksit %8,99).
 // Oranlar dinamik listenin banka oranları sayfasından (js/taksit.js, banka_oranlari.py).
-export function TaksitTablosu({ tutar }) {
+// online: Siemens online taksitli ürünlerin tutarı (Şeref, 12 Ara 2026; onlineTutari). Bu ürünlerin taksiti mağazanın banka
+// oranlarıyla hesaplanmaz: ayrı kutuda "Bonus kartlara 8, diğer kartlara 5 taksit" yazar, tablo kalan tutardan kurulur.
+// Aylık tutar ve vade farkı yazılmaz (Siemens online'ın koşulu bizde yok).
+export function TaksitTablosu({ tutar, online = 0 }) {
   const [sec, setSec] = useState(0);
   const programlar = (TAKSIT && TAKSIT.programlar) || [];
-  if (!(tutar > 0) || !programlar.length) return null;
+  const onl = online > 0 && tutar > 0 ? Math.min(online, tutar) : 0;
+  const kalan = (tutar || 0) - onl;
+  const tablo = kalan > 0 && programlar.length > 0;
+  if (!onl && !tablo) return null;
   const pr = programlar[Math.min(sec, programlar.length - 1)];
   const tek = Number(TAKSIT.tekCekim) || 0;
-  const satir = (n, r) => ({ n, toplam: Math.round(tutar * (1 + r)), fark: r });
-  const satirlar = [satir(0, 0), satir(1, tek)].concat(Object.entries(pr.oranlar).map(([n, r]) => satir(Number(n), r)));
+  const satir = (n, r) => ({ n, toplam: Math.round(kalan * (1 + r)), fark: r });
+  const satirlar = tablo ? [satir(0, 0), satir(1, tek)].concat(Object.entries(pr.oranlar).map(([n, r]) => satir(Number(n), r))) : [];
   return html`<section class="taksit">
-    <h2 class="mt-baslik">Ödeme seçenekleri <small>Kartla ödemede kartınızın programını seçin</small></h2>
+    <h2 class="mt-baslik">Ödeme seçenekleri${tablo ? html` <small>Kartla ödemede kartınızın programını seçin</small>` : null}</h2>
+    ${onl ? html`<div class="online-taksit"><${Ikon} ad="kart" />
+      <div><b>Siemens online taksitli ürünler</b><span>${ONLINE_TAKSIT}${tablo ? '. Bu tutar aşağıdaki tabloya dahil değildir.' : ''}</span></div>
+      <em>${tl(onl)}</em></div>` : null}
+    ${tablo ? html`${onl ? html`<p class="taksit-ara">Diğer ürünler · <b>${tl(kalan)}</b></p>` : null}
     <div class="taksit-kartlar" role="tablist" aria-label="Kart programı">${programlar.map((x, i) => html`<button key=${x.ad} role="tab" aria-selected=${i === sec} class=${'taksit-kart' + (i === sec ? ' secili' : '')} onClick=${() => setSec(i)}>${x.ad}</button>`)}</div>
     <div class="taksit-kap"><table class="taksit-tablo">
       <thead><tr><th>Ödeme</th><th class="sag">Vade farkı</th><th class="sag">Aylık</th><th class="sag">Toplam</th></tr></thead>
@@ -32,7 +42,7 @@ export function TaksitTablosu({ tutar }) {
         <td class="sag"><b>${tl(s.toplam)}</b></td>
       </tr>`)}</tbody>
     </table></div>
-    <p class="taksit-not">${pr.banka ? pr.banka + ' · ' : ''}${pr.ad} kartlarla ${TAKSIT.ay} banka oranları. Ödeme günündeki banka oranları geçerlidir.</p>
+    <p class="taksit-not">${pr.banka ? pr.banka + ' · ' : ''}${pr.ad} kartlarla ${TAKSIT.ay} banka oranları. Ödeme günündeki banka oranları geçerlidir.</p>` : null}
   </section>`;
 }
 
@@ -101,7 +111,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
   const adim = p.r || 10;
   // maliyet + kâr teklifinde satır fiyatı hazır gelir (iskonto yok); kampanya hak edişi iki yöntemde de toplamdan düşülür
   const maliyetli = p.fm === 'maliyet';
-  // satırın 7. alanı özel fiyat listesi (kampanya, ex, dinamik). EX satırı ayrı koddur ("<kod>-EX"): müşteri asıl kodu, görseli ve özellikleri
+  // satırın 7. alanı özel fiyat listesi (kampanya, online, ex, dinamik, sabit). EX satırı ayrı koddur ("<kod>-EX"): müşteri asıl kodu, görseli ve özellikleri
   // görür; stok ve teşhir notu müşteriye gelmez
   const kalemler = p.l.map(([kod, ad, adet, perakende, iskonto, fiyat, liste]) => {
     const gkod = /-EX$/.test(String(kod)) ? String(kod).slice(0, -3) : kod;
@@ -157,7 +167,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
         <div class="mt-urunler">${satirlar.map((s) => html`<article class="mt-urun" key=${s.kod}>
           <button class="mt-urun-gorsel" onClick=${() => setDetay(s)} aria-label=${s.gkod + ' ayrıntı'}><${UrunGorsel} u=${s.u || s} boyut=${96} /></button>
           <div class="mt-urun-bilgi">
-            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.gkod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${s.liste === 'kampanya' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı fiyat</span>` : null}${s.liste === 'dinamik' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Özel fiyat</span>` : null}${s.liste === 'ex' ? html`<span class="mt-ozel"><${Ikon} ad="kutu" boyut=${12} />${fark ? 'Stok ürünü' : 'Stoktan özel fiyat'}</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
+            <div class="mt-kod-sira"><button class="mt-kod" onClick=${() => setDetay(s)}>${s.gkod}<${Ikon} ad="bilgi" boyut=${14} /></button>${kmpKodlar.has(s.kod) ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı</span>` : null}${s.liste === 'kampanya' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Kampanyalı fiyat</span>` : null}${s.liste === 'dinamik' && !kmpKodlar.has(s.kod) && !fark ? html`<span class="mt-kampanyali"><${Ikon} ad="etiket" boyut=${12} />Özel fiyat</span>` : null}${maliyetli && s.liste === 'online' ? html`<span class="mt-online"><${Ikon} ad="kart" boyut=${12} />Siemens online taksitli</span>` : null}${s.liste === 'ex' ? html`<span class="mt-ozel"><${Ikon} ad="kutu" boyut=${12} />${fark ? 'Stok ürünü' : 'Stoktan özel fiyat'}</span>` : null}${cekKod[s.kod] ? html`<span class="mt-cekli"><${Ikon} ad="kutu" boyut=${12} />+${tl(cekKod[s.kod])} hediye çeki</span>` : null}</div>
             <h3>${s.u ? s.u.ad : s.ad}</h3>
             ${s.u && s.u.kategori === 'Set' ? html`<p class="mt-set">${(s.u.parcalar || []).length} parçalı set${s.u.setAvantaj ? ` · set avantajı ${tl(s.u.setAvantaj)}` : ''}</p>` : null}
             ${maliyetli && s.birim < s.perakende ? html`<small class="mt-liste">Liste fiyatı <s>${tl(s.perakende)}</s></small>` : fark ? html`<small class="mt-liste">Liste fiyatı</small>` : null}
@@ -180,7 +190,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
         <div class="oz-genel"><span>Ödenecek tutar</span><b>${tl(h.genel)}</b><small>${(d && d.ayarlar.kdvNotu) || 'Fiyatlara KDV dahildir.'}</small></div>
       </section>
       ${p.n ? html`<section class="mt-not"><${Ikon} ad="mesaj" boyut=${18} /><div><b>Mağazanın notu</b><p>${p.n}</p></div></section>` : null}
-      <${TaksitTablosu} tutar=${h.genel} />
+      <${TaksitTablosu} tutar=${h.genel} online=${onlineTutari(h.satirlar, maliyetli)} />
       <section class="mt-hizmet">
         <div><${Ikon} ad="kamyon" /><span>Ücretsiz teslimat</span></div>
         <div><${Ikon} ad="anahtar" /><span>Ücretsiz montaj</span></div>
