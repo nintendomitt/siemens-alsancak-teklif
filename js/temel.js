@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=40';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=40';
+import { DEMO_KATALOG } from './katalog.js?v=41';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=41';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -1025,7 +1025,12 @@ export const DURUMLAR = {
 // "Otomatik red" olur: düzenlenemez, müşteri linki kapanır, yalnız kopyalanır (kopya güncel fiyatla gelir). Satış kapanırken ödeme
 // şekli (nakit / kart) girilir; onaylanıp ödemesi girilmeden ayı kapanan sipariş "Tamamlanmadı" olur ve satışlardan çıkar (raporda
 // "Tamamlanmayan siparişler"); ödeme sonradan girilirse satışa döner. Durumlar hesapla bulunur, veritabanındaki durum değişmez.
-export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kart', parcali: 'Parçalı ödeme', acik: 'Açık hesap (kapora)' };
+export const ODEMELER = { nakit: 'Nakit / havale', kart: 'Kart', online: 'Siemens online', parcali: 'Parçalı ödeme', acik: 'Açık hesap (kapora)' };
+// Siemens online (Şeref, 13 Ara 2026: "Siemens online satış oluyor bunlar. Tahsilat kısmına Siemens online tahsilat eklememiz
+// lazım"; "banka farketmez zaten link müşteriye gidiyor istediği gibi ödüyor müşteri siemens alıyor ödemeyi"): müşteri Siemens'in
+// ödeme linkiyle öder; banka, taksit ve vade farkı mağazanın değildir. t.odeme 'online', t.onlineTutar (linkle ödenen tutar),
+// t.onlineHesap (o anki teklif tutarı). Parçalı ödemede, kaporada ve tahsilatta parça { tur: 'online', tutar }: peşin karşılığı
+// tutarın kendisidir. Raporda ödeme kutularından ayrı "Siemens online" kutusunda sayılır.
 // Kart türü (Şeref, 10 Ara 2026: "debit kart ve kredi kartı da farklıymış ve kredi kartlarının da bankalarına göre komisyon oranları
 // mevcut … mağaza temsilcisi satışı kartla bastığında debit mi, kredit mi olduğunu bassın ve çıkan sonuca göre tutarı girerek orada
 // şekillendirme yapabilsin"): t.kartTur 'debit' banka kartıdır (tek çekim, t.taksit 1, program yok; tutar peşin × (1 + debit oranı)).
@@ -1053,8 +1058,8 @@ const gecerliParcalar = (t) => (t.parcalar || []).filter((p) => p && parcaTutar(
 // uzun: kart programı, kartla çekilen ya da nakit alınan tutar da yazılır (teklif sayfası, geçmiş)
 export const tlKurus = (x) => (Number.isInteger(Math.round((x || 0) * 100) / 100)
   ? tl(x) : new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + ' TL');
-// parça yazısı. Uzun: "Mağaza kasa 50.000 TL", "Kredi kartı 6 taksit (Bonus) 75.500 TL", "Banka kartı (debit) 30.300 TL";
-// kısa: "nakit", "havale", "6 taksit", "tek çekim", "debit"
+// parça yazısı. Uzun: "Mağaza kasa 50.000 TL", "Kredi kartı 6 taksit (Bonus) 75.500 TL", "Banka kartı (debit) 30.300 TL",
+// "Siemens online 20.000 TL"; kısa: "nakit", "havale", "6 taksit", "tek çekim", "debit", "Siemens online"
 // açık hesabın kaporası "Kapora …" diye yazılır: "Kapora Mağaza kasa 10.000 TL", kısa "kapora nakit"
 export const parcaYazi = (p, uzun = true) => {
   const on = p.kapora ? (uzun ? 'Kapora ' : 'kapora ') : '';
@@ -1062,6 +1067,7 @@ export const parcaYazi = (p, uzun = true) => {
     if (!uzun) return on + (!p.yer || p.yer === NAKIT_YERLERI[0] ? 'nakit' : 'havale');
     return `${on}${p.yer || 'Nakit / havale'} ${tlKurus(parcaTutar(p))}`;
   }
+  if (p.tur === 'online') return uzun ? `${on}Siemens online ${tlKurus(parcaTutar(p))}` : on + 'Siemens online';
   if (debitMi(p)) return uzun ? `${on}${on ? 'banka' : 'Banka'} kartı (debit) ${tlKurus(parcaTutar(p))}` : on + 'debit';
   const n = Number(p.taksit) || 0;
   const tk = n > 1 ? `${n} taksit` : n === 1 ? 'tek çekim' : 'kart';
@@ -1111,6 +1117,7 @@ export const odemeYazi = (t, uzun = false) => {
     return [uzun ? ad : 'Parçalı', p.map((x) => parcaYazi(x, uzun)).join(' + ')].filter(Boolean).join(' · ');
   }
   if (t.odeme === 'nakit') return [ad, t.nakitYeri, uzun && t.nakitTutar > 0 ? tlKurus(t.nakitTutar) : ''].filter(Boolean).join(' · ');
+  if (t.odeme === 'online') return [ad, uzun && t.onlineTutar > 0 ? tlKurus(t.onlineTutar) : ''].filter(Boolean).join(' · ');
   if (t.odeme !== 'kart') return ad;
   if (debitMi(t)) return ['Banka kartı (debit)', uzun && t.kartTutar > 0 ? tlKurus(t.kartTutar) : ''].filter(Boolean).join(' · ');
   if (!t.taksit) return 'Kredi kartı';
@@ -1120,12 +1127,13 @@ export const odemeYazi = (t, uzun = false) => {
   return s;
 };
 // raporda ödeme türü: nakit, debit (banka kartı), tek (kredi kartıyla tek çekim), taksit (kredi kartıyla 2+ taksit), kart (taksiti
-// girilmemiş eski kart satışı), '' (ödeme girilmedi). Şeref, 4 Ara 2026: "taksitli mi kredi kartı mı olduğu ve kaç taksit olduğu"
-// raporda görünsün; 10 Ara 2026: debit kart ayrı.
+// girilmemiş eski kart satışı), online (Siemens online), '' (ödeme girilmedi). Şeref, 4 Ara 2026: "taksitli mi kredi kartı mı olduğu
+// ve kaç taksit olduğu" raporda görünsün; 10 Ara 2026: debit kart ayrı; 13 Ara 2026: Siemens online ayrı.
 export const odemeTuru = (t) => {
   if (t.odeme === 'parcali') return 'parcali';
   if (t.odeme === 'acik') return 'acik';
   if (t.odeme === 'nakit') return 'nakit';
+  if (t.odeme === 'online') return 'online';
   if (t.odeme !== 'kart') return '';
   if (debitMi(t)) return 'debit';
   const n = Number(t.taksit) || 0;
@@ -1143,22 +1151,24 @@ export const satisTutari = (t, genel) => {
   }
   if (t && t.odeme === 'kart' && Number(t.kartTutar) > 0) return Number(t.kartTutar);
   if (t && t.odeme === 'nakit' && Number(t.nakitTutar) > 0) return Number(t.nakitTutar);
+  if (t && t.odeme === 'online' && Number(t.onlineTutar) > 0) return Number(t.onlineTutar);
   return genel;
 };
 export const ODEME_TURLERI = { nakit: 'Nakit / havale', debit: 'Banka kartı (debit)', tek: 'Kredi kartı tek çekim', taksit: 'Taksitli',
-  kart: 'Kredi kartı (taksit girilmedi)', parcali: 'Parçalı ödeme', acik: 'Açık hesap' };
+  kart: 'Kredi kartı (taksit girilmedi)', online: 'Siemens online', parcali: 'Parçalı ödeme', acik: 'Açık hesap' };
 // her ödemeyi parçalara çevirir (rapor, Excel): nakit ve kart satışı tek parçadır (tutarı satış tutarı); ödeme girilmediyse boş
 export const odemeParcalari = (t, genel) => {
   if (!t || !t.odeme) return [];
   if (t.odeme === 'parcali' || t.odeme === 'acik') return gecerliParcalar(t); // açık hesapta yalnız alınanlar (kalan parça değil)
   const tutar = satisTutari(t, genel);
   if (t.odeme === 'nakit') return [{ tur: 'nakit', yer: t.nakitYeri || '', tutar }];
+  if (t.odeme === 'online') return [{ tur: 'online', tutar }];
   if (t.odeme === 'kart') return [{ tur: 'kart', ...(debitMi(t) ? { kartTur: 'debit' } : {}), taksit: Number(t.taksit) || 0, program: t.kartProgram || '', tutar }];
   return [];
 };
 // parçanın rapordaki ödeme türü: nakit, debit (banka kartı), tek (kredi kartıyla tek çekim), taksit (2+ taksit), kart (taksiti
-// girilmemiş eski kart satışı)
-export const parcaTuru = (p) => (p.tur === 'nakit' ? 'nakit' : debitMi(p) ? 'debit' : Number(p.taksit) > 1 ? 'taksit' : Number(p.taksit) === 1 ? 'tek' : 'kart');
+// girilmemiş eski kart satışı), online (Siemens online)
+export const parcaTuru = (p) => (p.tur === 'nakit' ? 'nakit' : p.tur === 'online' ? 'online' : debitMi(p) ? 'debit' : Number(p.taksit) > 1 ? 'taksit' : Number(p.taksit) === 1 ? 'tek' : 'kart');
 // satışın değdiği ödeme türleri (rapordaki kutular ve süzme): parçalı satış birden çok türe değer
 export const odemeTurleri = (t, genel) => [...new Set(odemeParcalari(t, genel).map(parcaTuru))];
 const ODEME_BASLANGIC = '2026-12-01'; // bu tarihten önce kapanan satışlarda ödeme şekli sorulmaz

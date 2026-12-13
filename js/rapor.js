@@ -4,8 +4,8 @@ import {
   SUBELER, tl, sayi, yuzde, tarih, teklifHesap, useDb, gorunurTeklifler, yoneticiMi,
   kullaniciBul, gercekDurum, DURUMLAR, urunBul, urunGorunum, satisTarihi, satisMi, odemeBekliyor, odemeTuru, ODEME_TURLERI, satisTutari, NAKIT_YERLERI,
   odemeParcalari, parcaTuru, odemeTurleri, parcaYazi, odemeYazi, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, gunTarihi, debitMi,
-} from './temel.js?v=40';
-import { Ikon, Avatar, Sube, Bos, UrunGorsel, Durum, toast } from './ui.js?v=40';
+} from './temel.js?v=41';
+import { Ikon, Avatar, Sube, Bos, UrunGorsel, Durum, toast } from './ui.js?v=41';
 
 const GUN = 864e5;
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -40,10 +40,12 @@ const bos = () => ({ teklif: 0, donen: 0, satis: 0, tutar: 0, onayTutar: 0, list
   // parçalı ödenen satışlar (Şeref, 5 Ara 2026): her parça kendi kutusunda sayılır (tutarı parçanınki, satış o kutuda bir kez);
   // parcaliTur: {nakit|debit|tek|taksit|kart: o kutudaki parçalı satış sayısı}
   parcali: 0, parcaliSay: 0, parcaliTur: {},
+  // Siemens online (Şeref, 13 Ara 2026): müşteri Siemens'in linkiyle öder, ödemeyi Siemens alır; kart kutularına girmez, ayrı sayılır
+  online: 0, onlineSay: 0,
   // açık hesapla kapanan satışlar (kapora alındı, kalan bekleniyor; Şeref, 9 Ara 2026): ödeme kutularına yalnız alınanlar girer
   acikHesap: 0, acikHesapKalan: 0 });
 // kutudaki satış sayısının alanı (parça türüne göre)
-const TUR_SAY = { nakit: 'nakitSay', debit: 'kartDebitSay', tek: 'kartTekSay', taksit: 'kartTaksitSay', kart: 'kartBilinmezSay' };
+const TUR_SAY = { nakit: 'nakitSay', debit: 'kartDebitSay', tek: 'kartTekSay', taksit: 'kartTaksitSay', kart: 'kartBilinmezSay', online: 'onlineSay' };
 // tamamlanmayan sipariş ve otomatik red sayısı (kişi ve şube tablolarında)
 function Kapanmayan({ x }) {
   if (!x.tamam && !x.red) return '—';
@@ -118,6 +120,7 @@ export function Raporlar({ k }) {
           if (!yerler.has(yer)) { yerler.add(yer); y.say++; }
           continue;
         }
+        if (tur === 'online') { r.online += p.tutar; continue; }
         r.kart += p.tutar;
         if (tur === 'debit') r.kartDebit += p.tutar;
         else if (tur === 'tek') r.kartTek += p.tutar;
@@ -216,7 +219,7 @@ export function Raporlar({ k }) {
   };
   // "Onaylanan teklifler" kutusu: ödeme süzgeci kalkar, onaylanan tekliflerin (satışların) listesine iner
   const onaylananlaraGit = () => { setOdemeSec(''); setHepsi(false); listeyeKay(); };
-  const odemeKutusu = (tur, ikon, baslik, tutar, say, ek) => html`<button type="button" class=${'kart kpi tikla' + (odemeSec === tur ? ' secili' : '')} aria-pressed=${odemeSec === tur}
+  const odemeKutusu = (tur, ikon, baslik, tutar, say, ek) => html`<button type="button" class=${'kart kpi tikla' + (tur === 'online' ? ' rp-online-kutu' : '') + (odemeSec === tur ? ' secili' : '')} aria-pressed=${odemeSec === tur}
     title=${odemeSec === tur ? 'Bütün satışları göster' : 'Bu satışları aşağıda listele'} onClick=${() => odemeFiltre(tur)}>
     <small><${Ikon} ad=${ikon} boyut=${15} />${baslik}</small><b>${tl(tutar)}</b>
     <span>${say} satış${G.parcaliTur[tur] ? ` (${G.parcaliTur[tur]} parçalı)` : ''}${G.tutar ? ` · satışların ${yuzde(tutar / G.tutar)}` : ''}</span>${ek || null}</button>`;
@@ -240,7 +243,7 @@ export function Raporlar({ k }) {
     setTimeout(() => { const el = document.getElementById('rp-acik-hesap'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
   };
   // parçanın kısa yazısı (kapora, parçalı ödeme): "Mağaza kasa", "Banka kartı", "6 taksit · Bonus", "Tek çekim · Paraf"
-  const kaporaKisa = (p) => (p.tur === 'nakit' ? p.yer || 'Nakit / havale' : debitMi(p) ? 'Banka kartı'
+  const kaporaKisa = (p) => (p.tur === 'nakit' ? p.yer || 'Nakit / havale' : p.tur === 'online' ? 'Siemens online' : debitMi(p) ? 'Banka kartı'
     : `${Number(p.taksit) > 1 ? p.taksit + ' taksit' : 'Tek çekim'}${p.program ? ' · ' + p.program : ''}`);
   // satış listesinde ödeme sütunu
   const odemeHucre = (t) => {
@@ -252,6 +255,7 @@ export function Raporlar({ k }) {
     if (tur === 'tek') return html`<b>Kredi kartı</b><small>tek çekim${t.kartProgram ? ' · ' + t.kartProgram : ''}</small>`;
     if (tur === 'kart') return html`<b>Kredi kartı</b><small class="amber">taksit girilmedi</small>`;
     if (tur === 'nakit') return html`<b>Nakit / havale</b>${t.nakitYeri ? html`<small>${t.nakitYeri}</small>` : null}`;
+    if (tur === 'online') return html`<b class="online-yazi">Siemens online</b><small>linkle ödendi</small>`;
     return odemeBekliyor(t) ? html`<b class="turuncu-yazi">Girilmedi</b><small>ödeme şekli</small>` : '—';
   };
   // telefonda ödeme sütunu gizlenir, aynı bilgi tutarın altında tek satır görünür
@@ -264,12 +268,13 @@ export function Raporlar({ k }) {
     if (tur === 'tek') return html`<small class="rp-odeme-mobil">Tek çekim</small>`;
     if (tur === 'kart') return html`<small class="rp-odeme-mobil amber">Kart · taksit girilmedi</small>`;
     if (tur === 'nakit') return html`<small class="rp-odeme-mobil">${t.nakitYeri || 'Nakit / havale'}</small>`;
+    if (tur === 'online') return html`<small class="rp-odeme-mobil online">Siemens online</small>`;
     return odemeBekliyor(t) ? html`<small class="rp-odeme-mobil turuncu">Ödeme girilmedi</small>` : null;
   };
 
   const csvIndir = () => {
     const kayitlar = [...new Set([...verilen, ...satislar, ...tamamlanmayan, ...acikHesaplar])].sort((a, b) => new Date(a.olusturma) - new Date(b.olusturma));
-    const bas = ['Teklif no', 'Teklif tarihi', 'Şube', 'Hazırlayan', 'Unvan', 'Müşteri', 'Durum', 'Satış tarihi', 'Ödeme', 'Taksit (1 = tek çekim)', 'Kart / banka / kasa', 'Ürünler', 'Liste toplamı', 'Verilen iskonto', 'Kampanya hak edişi', 'Teklif tutarı', 'Satış tutarı', 'Nakit / havale', 'Kartla çekilen', 'Hediye çeki', 'Kapora', 'Açık hesap kalanı', 'Son ödeme günü'];
+    const bas = ['Teklif no', 'Teklif tarihi', 'Şube', 'Hazırlayan', 'Unvan', 'Müşteri', 'Durum', 'Satış tarihi', 'Ödeme', 'Taksit (1 = tek çekim)', 'Kart / banka / kasa', 'Ürünler', 'Liste toplamı', 'Verilen iskonto', 'Kampanya hak edişi', 'Teklif tutarı', 'Satış tutarı', 'Nakit / havale', 'Kartla çekilen', 'Siemens online', 'Hediye çeki', 'Kapora', 'Açık hesap kalanı', 'Son ödeme günü'];
     if (toptanGor) bas.push('Fiyat yöntemi', db.katalog.toptanOrnek ? 'Toptan (tahmini)' : 'Toptan', 'Net toptan', db.katalog.toptanOrnek ? 'Kâr (tahmini)' : 'Kâr', 'Toptanı olmayan ürünler (tahmini)');
     const gun = (iso) => new Date(iso).toLocaleDateString('tr-TR');
     const hucre = (v) => { const s = String(v == null ? '' : v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -281,14 +286,15 @@ export function Raporlar({ k }) {
       const parcali = t.odeme === 'parcali' || t.odeme === 'acik';
       const kp = kaporaParcasi(t);
       const acikMi = gercekDurum(t) === 'acik-hesap';
-      const kisim = (nakit) => (satisMi(t) && pr.length ? Math.round(pr.filter((p) => (p.tur === 'nakit') === nakit).reduce((a, p) => a + p.tutar, 0)) : '');
+      // nakit / havale, kartla çekilen ve Siemens online kısımları ayrı sütunlarda
+      const kisim = (tur) => (satisMi(t) && pr.length ? Math.round(pr.filter((p) => p.tur === tur).reduce((a, p) => a + p.tutar, 0)) : '');
       const r = [t.no, gun(t.olusturma), t.sube, u.ad || '', u.unvan || '', t.musteri.ad, DURUMLAR[gercekDurum(t)].ad, t.durum === 'onaylandi' ? gun(satisTarihi(t)) : '', odemeYaz(t),
         parcali ? pr.filter((p) => p.tur === 'kart').map((p) => p.taksit).join(' + ') : t.odeme === 'kart' && t.taksit ? t.taksit : '',
         parcali ? pr.map((p) => parcaYazi(p, true)).join(' + ') : t.odeme === 'kart' && debitMi(t) ? 'Banka kartı (debit)' : t.odeme === 'kart' && t.kartProgram ? t.kartProgram
-          : t.odeme === 'nakit' && t.nakitYeri ? t.nakitYeri : '',
+          : t.odeme === 'nakit' && t.nakitYeri ? t.nakitYeri : t.odeme === 'online' ? 'Siemens online' : '',
         t.kalemler.map((x) => (x.adet > 1 ? x.adet + ' × ' : '') + x.kod).join(', '),
         Math.round(h.liste), Math.round(h.liste - h.genel - h.siemens), Math.round(h.siemens), Math.round(h.genel), satisMi(t) ? Math.round(satisTutari(t, h.genel)) : '',
-        kisim(true), kisim(false), Math.round(t.cekToplam || 0), kp ? Math.round(kp.tutar) : '', acikMi ? Math.round(acikKalan(t, h.genel)) : '',
+        kisim('nakit'), kisim('kart'), kisim('online'), Math.round(t.cekToplam || 0), kp ? Math.round(kp.tutar) : '', acikMi ? Math.round(acikKalan(t, h.genel)) : '',
         acikMi ? gun(gunTarihi(acikSonGun(t))) : ''];
       if (toptanGor) r.push(h.maliyette ? 'Net toptan − iskonto' : 'Perakende − iskonto', Math.round(h.toptan), Math.round(h.maliyet), Math.round(h.kar), t.kalemler.filter((x) => x.toptanTahmini).map((x) => x.kod).join(', '));
       return r.map(hucre).join(';');
@@ -333,22 +339,23 @@ export function Raporlar({ k }) {
       <div class=${'kart kpi' + (G.tamam ? ' uyari' : '')}><small><${Ikon} ad="uyari" boyut=${15} />Tamamlanmayan siparişler</small><b>${G.tamam}</b><span>${G.tamam ? `${tl(G.tamamTutar)} · ödeme girilmeden ay kapandı` : 'onaylanıp ödemesi girilmeden ayı kapanan'}</span></div>
       <div class="kart kpi"><small><${Ikon} ad="kapat" boyut=${15} />Otomatik red</small><b>${G.red}</b><span>${G.red ? `${tl(G.redTutar)} · takip edilmeyen teklif` : 'fiyat listesi değişince satışa dönmeyen'}</span></div>
     </div>
-    <div class="rp-ara-baslik"><b>Ödeme şekli</b><small>nakitte alınan, kartla satışta kartla çekilen tutar · açık hesapta tahsil edilecek kalan · bir kutuya dokunun, aşağıda listelensin</small></div>
-    <div class="rp-kpi n5 rp-odeme-kutular">
+    <div class="rp-ara-baslik"><b>Ödeme şekli</b><small>nakitte alınan, kartla satışta kartla çekilen, Siemens online'da linkle ödenen tutar · açık hesapta tahsil edilecek kalan · bir kutuya dokunun, aşağıda listelensin</small></div>
+    <div class="rp-kpi n6 rp-odeme-kutular">
       ${odemeKutusu('nakit', 'nakit', 'Nakit / havale', G.nakit, G.nakitSay, nakitDokum)}
       ${odemeKutusu('debit', 'kart', 'Banka kartı (debit)', G.kartDebit, G.kartDebitSay)}
       ${odemeKutusu('tek', 'kart', 'Kredi kartı tek çekim', G.kartTek, G.kartTekSay)}
       ${odemeKutusu('taksit', 'takvim', 'Taksitli', G.kartTaksit, G.kartTaksitSay, taksitDokum)}
+      ${odemeKutusu('online', 'online', 'Siemens online', G.online, G.onlineSay)}
       <button type="button" class=${'kart kpi tikla rp-acik-kutu' + (AH.gecikti ? ' gecikti' : '')} disabled=${!AH.say} title=${AH.say ? 'Açık hesapları aşağıda listele' : 'Şu an açık hesap yok'} onClick=${acikHesaplaraGit}>
         <small><${Ikon} ad="acik" boyut=${15} />Açık hesap · kalan</small><b>${tl(AH.kalan)}</b>
         <span>${AH.say ? `${AH.say} hesap şu an açık · ${tl(AH.alinan)} alındı` : 'şu an açık hesap yok · kapora bırakan müşteriler burada'}</span>
         ${AH.gecikti ? html`<span class="rp-gecikme"><${Ikon} ad="uyari" boyut=${13} />${AH.gecikti} hesabın son ödeme günü geçti</span>` : null}</button>
     </div>
     ${G.parcaliSay ? html`<button type="button" class=${'rp-parcali' + (odemeSec === 'parcali' ? ' secili' : '')} aria-pressed=${odemeSec === 'parcali'} onClick=${() => odemeFiltre('parcali')}>
-      <${Ikon} ad="parcali" boyut=${15} /><span><b>${G.parcaliSay} satış parçalı ödendi</b> (${tl(G.parcali)}): nakit ve kart kısımları yukarıdaki kutulara bölündü.</span>
+      <${Ikon} ad="parcali" boyut=${15} /><span><b>${G.parcaliSay} satış parçalı ödendi</b> (${tl(G.parcali)}): nakit, kart ve Siemens online kısımları yukarıdaki kutulara bölündü.</span>
       <small>${odemeSec === 'parcali' ? 'Bütün satışlar' : 'Listele'}</small></button>` : null}
     ${G.kartBilinmezSay ? html`<div class="uyari-satir amber rp-odeme-uyari"><${Ikon} ad="bilgi" boyut=${15} /><span><b>${G.kartBilinmezSay} kart satışında taksit girilmedi</b> (${tl(G.kartBilinmez)}). Tek çekim mi, kaç taksit mi olduğu teklifin sayfasında "Ödeme şeklini değiştir" ile girilir; girilene kadar yukarıdaki kutularda sayılmaz.</span></div>` : null}
-    ${G.odemesizSay ? html`<div class="uyari-satir amber rp-odeme-uyari"><${Ikon} ad="bilgi" boyut=${15} /><span><b>${G.odemesizSay} satışta ödeme şekli girilmedi</b> (${tl(G.odemesiz)}). Teklifin sayfasında ödeme şekli (nakit / havale, kart, parçalı ya da açık hesap) seçilir; ay sonuna kadar girilmezse sipariş tamamlanmayanlara düşer.</span></div>` : null}
+    ${G.odemesizSay ? html`<div class="uyari-satir amber rp-odeme-uyari"><${Ikon} ad="bilgi" boyut=${15} /><span><b>${G.odemesizSay} satışta ödeme şekli girilmedi</b> (${tl(G.odemesiz)}). Teklifin sayfasında ödeme şekli (nakit / havale, kart, Siemens online, parçalı ya da açık hesap) seçilir; ay sonuna kadar girilmezse sipariş tamamlanmayanlara düşer.</span></div>` : null}
 
     ${tumGorur ? html`<section class="kart" style="margin-bottom:18px">
       <div class="kart-bas"><div><h3>Kim ne kadar sattı</h3><small>Satış tutarına göre · bir kişiye dokunun, satışları aşağıda listelensin</small></div></div>
@@ -454,6 +461,6 @@ export function Raporlar({ k }) {
     </section>` : null}
 
     <div class="serit gri"><${Ikon} ad="bilgi" /><div><b>Rakamlar nasıl hesaplanıyor</b>
-      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Onaylanan teklifler bu tekliflerin teklifteki tutarlarının (peşin) toplamıdır. Satış tutarı KDV dahildir: nakit satışta alınan tutar (girilmediyse teklif tutarı), kartla satışta kartla çekilen tutar (vade farkı ve küsürat düzeltmesiyle) sayılır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır. Satış kapanırken ödeme şekli (nakit / havale, kredi kartı ya da parçalı) girilir; nakitte alınan tutar ve paranın geldiği yer (mağaza kasa ya da havale yapılan banka), kartta tek çekim mi kaç taksit mi, hangi kartla olduğu ve kartla çekilen tutar da girilir. Parçalı ödemede (bir kısmı nakit, bir kısmı kart ya da iki kart) her parça kendi kutusunda sayılır; satış tutarı parçaların toplamıdır. Açık hesapta (müşteri kapora bırakıp fiyatı sabitler, kalanı sonra öder) satış kapora günü sayılır; satış tutarı alınanlar ile kalanın (peşin) toplamıdır, ödeme kutularına yalnız alınan kapora ve tahsilatlar girer. Açık hesap kutusu dönemden bağımsız, şu an açık hesapların kalanını gösterir; kalan tahsil edilince hesap kapanır ve ödeme parçalı olarak yazar. Verilen iskonto nakit (peşin) fiyattan hesaplanır. Onaylanıp ödemesi girilmeden ayı kapanan sipariş satışlardan çıkar ve "Tamamlanmayan siparişler"e düşer (ödeme sonradan girilirse satışa döner). Fiyat listesi her ay değiştiği için müşteriye gidip ay içinde satışa dönmeyen teklif ay sonunda otomatik reddedilir.${toptanGor ? (db.katalog.toptanOrnek ? ' Gerçek toptan yüklenmediği için kâr tahminidir.' : ' Kâr, teklifin hazırlandığı andaki net toptanla (toptan − montaj fiyat farkı + lojistik; Aralık 2026 öncesi tekliflerde toptan) hesaplanır; hak ediş dahil, bayi primi hariçtir; kartla satışta vade farkı, nakitte ve kartta küsürat düzeltmesi kâra yansımaz (peşin fiyattan). Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).') : ''}</small></div></div>
+      <small>Satış: müşterinin linkten onayladığı ya da mağazanın "Satış oldu" dediği teklif, kapandığı güne göre sayılır. Onaylanan teklifler bu tekliflerin teklifteki tutarlarının (peşin) toplamıdır. Satış tutarı KDV dahildir: nakit satışta alınan tutar (girilmediyse teklif tutarı), kartla satışta kartla çekilen tutar (vade farkı ve küsürat düzeltmesiyle) sayılır; kampanya hak edişi düşülmüştür, hediye çeki ayrıca verilir. Dönüşüm, dönemde müşteriye giden tekliflerden satışa dönenlerin payıdır. Satış kapanırken ödeme şekli (nakit / havale, kredi kartı, Siemens online ya da parçalı) girilir; nakitte alınan tutar ve paranın geldiği yer (mağaza kasa ya da havale yapılan banka), kartta tek çekim mi kaç taksit mi, hangi kartla olduğu ve kartla çekilen tutar da girilir. Parçalı ödemede (bir kısmı nakit, bir kısmı kart ya da iki kart) her parça kendi kutusunda sayılır; satış tutarı parçaların toplamıdır. Siemens online'da müşteri Siemens'in ödeme linkiyle öder, ödemeyi Siemens alır: linkle ödenen tutar sayılır, banka ve taksit girilmez, Siemens online kutusunda ayrı görünür. Açık hesapta (müşteri kapora bırakıp fiyatı sabitler, kalanı sonra öder) satış kapora günü sayılır; satış tutarı alınanlar ile kalanın (peşin) toplamıdır, ödeme kutularına yalnız alınan kapora ve tahsilatlar girer. Açık hesap kutusu dönemden bağımsız, şu an açık hesapların kalanını gösterir; kalan tahsil edilince hesap kapanır ve ödeme parçalı olarak yazar. Verilen iskonto nakit (peşin) fiyattan hesaplanır. Onaylanıp ödemesi girilmeden ayı kapanan sipariş satışlardan çıkar ve "Tamamlanmayan siparişler"e düşer (ödeme sonradan girilirse satışa döner). Fiyat listesi her ay değiştiği için müşteriye gidip ay içinde satışa dönmeyen teklif ay sonunda otomatik reddedilir.${toptanGor ? (db.katalog.toptanOrnek ? ' Gerçek toptan yüklenmediği için kâr tahminidir.' : ' Kâr, teklifin hazırlandığı andaki net toptanla (toptan − montaj fiyat farkı + lojistik; Aralık 2026 öncesi tekliflerde toptan) hesaplanır; hak ediş dahil, bayi primi hariçtir; kartla satışta vade farkı, nakitte ve kartta küsürat düzeltmesi kâra yansımaz (peşin fiyattan). Toptanı olmayan ürünlerde (satışa kapalı, phase-out) toptan perakende × oran alınır; bu satışların kârı tahminidir (~).') : ''}</small></div></div>
   </div>`;
 }
