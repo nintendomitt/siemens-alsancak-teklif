@@ -319,7 +319,7 @@ p { margin: 0; }
 }
 .kalem-kontrol { display: contents; }
 .kalem-fiyatlar { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
-.kalem-fiyatlar b { color: var(--ink); font-weight: 600; }
+.kalem-fiyatlar b { color: var(--ink); font-weight: 600; white-space: nowrap; } /* tutar ve "TL" aynı satırda (v40: kuruşlu özel fiyat telefonda bölünüyordu) */
 .kalem-fiyatlar .toptan b { color: var(--muted); }
 .kalem:last-child { border-bottom: 0; }
 .kalem.yeni { animation: vurgula 1.2s ease; }

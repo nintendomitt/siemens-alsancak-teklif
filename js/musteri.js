@@ -1,8 +1,8 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl, onlineTutari, ONLINE_TAKSIT } from './temel.js?v=39';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=39';
-import { TAKSIT } from './taksit.js?v=39';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl, onlineTutari, ONLINE_TAKSIT } from './temel.js?v=40';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=40';
+import { TAKSIT } from './taksit.js?v=40';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 // ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)

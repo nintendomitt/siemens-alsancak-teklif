@@ -9,12 +9,12 @@ import {
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban, onlineTutari, ONLINE_TAKSIT,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
-} from './temel.js?v=39';
-import { TAKSIT } from './taksit.js?v=39';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=39';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=39';
-import { ListeYukle, sablonIndir } from './yukle.js?v=39';
-import { Raporlar } from './rapor.js?v=39';
+} from './temel.js?v=40';
+import { TAKSIT } from './taksit.js?v=40';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=40';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=40';
+import { ListeYukle, sablonIndir } from './yukle.js?v=40';
+import { Raporlar } from './rapor.js?v=40';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -507,9 +507,11 @@ function OzelRozet({ u, liste, stok }) {
     ${stok && o && o.adet != null ? html`<span class=${'rozet rozet-stok' + (o.adet > 0 ? '' : ' yok')} title="Listedeki stok adedi">Stok ${o.adet}</span>` : null}
     ${stok && o && o.aciklama ? html`<span class="rozet rozet-not" title=${o.aciklama}>${o.aciklama}</span>` : null}`;
 }
+// Özel fiyat (kampanyalı, online, EX, dinamik, sabit) personel ekranında veritabanındaki gibi kuruşuyla yazılır (v40). Teklif satırı
+// fiyatı yuvarlama adımına (varsayılan 10 TL) aşağı iner, müşteri onu görür; tl() en yakın liraya yuvarladığı için ,50 1 TL fazla görünüyordu.
 function ToptanEtiket({ u, kisa }) {
   if (u && u.ozel && u.ozel.fiyat > 0) {
-    return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'ozel-fiyat ' + u.ozel.liste} title=${ozelFiyatAd(u.ozel.liste) + ': teklif fiyatı bu fiyattan kurulur, iskonto girilmez'}>${kisa ? (u.ozel.liste === 'ex' ? 'EX ' : u.ozel.liste === 'dinamik' ? 'ÖF ' : u.ozel.liste === 'sabit' ? 'SF ' : u.ozel.liste === 'online' ? 'SO ' : 'KF ') : ozelFiyatAd(u.ozel.liste) + ' '}${tl(u.ozel.fiyat)}${!kisa && u.ozel.adet != null ? ` · stok ${u.ozel.adet}` : ''}</small>`;
+    return html`<small class=${(kisa ? 'sp-toptan ' : '') + 'ozel-fiyat ' + u.ozel.liste} title=${ozelFiyatAd(u.ozel.liste) + ': teklif fiyatı bu fiyattan kurulur, iskonto girilmez'}>${kisa ? (u.ozel.liste === 'ex' ? 'EX ' : u.ozel.liste === 'dinamik' ? 'ÖF ' : u.ozel.liste === 'sabit' ? 'SF ' : u.ozel.liste === 'online' ? 'SO ' : 'KF ') : ozelFiyatAd(u.ozel.liste) + ' '}${tlKurus(u.ozel.fiyat)}${!kisa && u.ozel.adet != null ? ` · stok ${u.ozel.adet}` : ''}</small>`;
   }
   const tp = urunMaliyet(u);
   if (!tp.toptanTahmini) return html`<small class=${kisa ? 'sp-toptan' : ''} title=${tp.toptan ? `Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik` : 'Toptan − montaj fiyat farkı + lojistik'}>${kisa ? 'NT ' : 'Net toptan '}${tl(tp.maliyet)}</small>`;
@@ -578,8 +580,8 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
       </div>
       <div class="kalem-ad">${s.ad}</div>
       ${maliyetli ? html`<div class="kalem-fiyatlar"><span>Liste fiyatı <b>${tl(s.perakende)}</b></span>
-          <span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '') + (ozelL ? ' ozel ' + ozelL : '')} title=${s.toptanTahmini ? '' : tabanBaslik}>${tabanAd} <b>${(s.toptanTahmini ? '~' : '') + tl(s.taban || maliyetAl(s))}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span></div>`
-        : html`<div class="kalem-fiyatlar"><span>Perakende <b>${tl(s.perakende)}</b></span>${toptanGor ? html`<span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '') + (ozelL ? ' ozel ' + ozelL : '')} title=${tabanBaslik}>${tabanAd} <b>${s.toptan || s.maliyet ? (s.toptanTahmini ? '~' : '') + tl(maliyetAl(s)) : '—'}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span>` : null}</div>`}
+          <span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '') + (ozelL ? ' ozel ' + ozelL : '')} title=${s.toptanTahmini ? '' : tabanBaslik}>${tabanAd} <b>${(s.toptanTahmini ? '~' : '') + (ozelL ? tlKurus : tl)(s.taban || maliyetAl(s))}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span></div>`
+        : html`<div class="kalem-fiyatlar"><span>Perakende <b>${tl(s.perakende)}</b></span>${toptanGor ? html`<span class=${'toptan' + (s.toptanTahmini ? ' tahmini' : '') + (ozelL ? ' ozel ' + ozelL : '')} title=${tabanBaslik}>${tabanAd} <b>${s.toptan || s.maliyet ? (s.toptanTahmini ? '~' : '') + (ozelL ? tlKurus : tl)(maliyetAl(s)) : '—'}</b>${s.toptanTahmini ? ' (tahmini)' : ''}</span>` : null}</div>`}
       <div class="kalem-ozet">${ozetSatiri(u)}</div>
       ${secenek ? html`<${SecenekPaneli} u=${u || s} urunler=${urunler} toptanGor=${toptanGor || maliyetli} kapat=${() => setSecenek(false)} sec=${(y) => { takas(y); setSecenek(false); }} />` : null}
     </div>
@@ -599,7 +601,7 @@ function KalemSatiri({ s, karsi, toptanGor, limit, ek, degis, sil, takas, urunle
       ${stokAsim ? html`<div class="uyari-satir amber"><${Ikon} ad="kutu" boyut=${15} /><span>${ozelL === 'ex' ? 'EX listesinde' : 'Kampanya listesinde'} ${stok > 0 ? `${stok} adet stok var` : 'stok yok (0)'}; teklifte ${s.adet} adet. Stoğu mağazayla kontrol edin.</span></div>` : null}
       ${karsi ? html`<${KarsiUyari} karsi=${karsi} kalem=${s} uygula=${karsiUygula} maliyetli=${maliyetli} />` : null}
       ${asim ? html`<div class="uyari-satir amber"><${Ikon} ad="kilit" boyut=${15} /><span>Toplam iskonto ${yuzdeSayi(toplamIsk)}, yetki sınırınız ${yuzdeSayi(limit)}. Teklif oluşturulunca yönetici onayına gider.</span></div>` : null}
-      ${zarar ? html`<div class="uyari-satir kirmizi"><${Ikon} ad="uyari" boyut=${15} /><span>Net fiyat ${ta.in} altında: ${tl(net)} < ${tl(maliyetAl(s))}.</span></div>` : null}
+      ${zarar ? html`<div class="uyari-satir kirmizi"><${Ikon} ad="uyari" boyut=${15} /><span>Net fiyat ${ta.in} altında: ${tl(net)} < ${(ozelL ? tlKurus : tl)(maliyetAl(s))}.</span></div>` : null}
       ${listeUstu ? html`<div class="uyari-satir amber"><${Ikon} ad="uyari" boyut=${15} /><span>Fiyat liste fiyatının üstünde: ${tl(s.birim)} > ${tl(s.perakende)}. ${ta.i.charAt(0).toLocaleUpperCase('tr-TR') + ta.i.slice(1)} kontrol edin.</span></div>` : null}
       ${s.toptanTahmini && (toptanGor || maliyetli) ? html`<div class="uyari-satir amber"><${Ikon} ad="uyari" boyut=${15} /><span><b>Bu ürünün toptanı listede yok</b> (${s.toptanNeden || 'listede boş'}). ${maliyetli ? 'Net toptan' : 'Kâr hesabında toptan'} olarak perakende × ${yuzde(s.perakende ? maliyetAl(s) / s.perakende : toptanOrani())} = ${tl(maliyetAl(s))} alındı; fiyatı kontrol edin.</span></div>` : null}
     </div>` : null}
@@ -1450,8 +1452,8 @@ function TeklifDetay({ k, id, yeni }) {
             <td class="sag">${s.adet}</td><td class="sag">${tl(s.perakende)}<small>${maliyetli ? (s.birim < s.perakende ? `liste −${yuzde(1 - s.birim / s.perakende)}` : 'liste fiyatı') : s.iskonto ? yuzdeSayi(s.iskonto) + ' iskonto' : 'iskontosuz'}</small></td>
             <td class="sag">${tl(s.birim)}</td><td class="sag"><b>${tl(s.toplam)}</b></td>
             ${toptanGor ? html`<td class="sag gizle-mobil soluk">${maliyetli
-              ? (s.toptan || s.maliyet ? html`<span class=${s.toptanTahmini ? 'toptan-yok' : ''} title=${s.toptanTahmini ? tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani()) : ''}>${s.toptanTahmini ? '~' : ''}${tl(maliyetAl(s))}<small>${s.liste ? ozelFiyatAd(s.liste) + ' · ' : ''}${s.set ? 'set fiyatıyla' : maliyetIskontosu(s) ? 'iskonto ' + yuzdeSayi(maliyetIskontosu(s)) : 'iskontosuz'}</small></span>` : html`<span>—<small>${maliyetIskontosu(s) ? 'iskonto ' + yuzdeSayi(maliyetIskontosu(s)) : 'iskontosuz'}</small></span>`)
-              : s.toptan ? (s.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani())}>~${tl(s.toptan)}<small>toptan yok</small></span>` : tl(maliyetAl(s))) : '—'}</td>` : null}</tr>`; })}</tbody></table></div>
+              ? (s.toptan || s.maliyet ? html`<span class=${s.toptanTahmini ? 'toptan-yok' : ''} title=${s.toptanTahmini ? tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani()) : ''}>${s.toptanTahmini ? '~' : ''}${(s.liste ? tlKurus : tl)(maliyetAl(s))}<small>${s.liste ? ozelFiyatAd(s.liste) + ' · ' : ''}${s.set ? 'set fiyatıyla' : maliyetIskontosu(s) ? 'iskonto ' + yuzdeSayi(maliyetIskontosu(s)) : 'iskontosuz'}</small></span>` : html`<span>—<small>${maliyetIskontosu(s) ? 'iskonto ' + yuzdeSayi(maliyetIskontosu(s)) : 'iskontosuz'}</small></span>`)
+              : s.toptan ? (s.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(s.toptanNeden, s.perakende ? s.toptan / s.perakende : toptanOrani())}>~${tl(s.toptan)}<small>toptan yok</small></span>` : (s.liste ? tlKurus : tl)(maliyetAl(s))) : '—'}</td>` : null}</tr>`; })}</tbody></table></div>
         <div class="toplam-kutu">
           <div class="oz-satir"><span>Liste toplamı</span><b>${tl(h.liste)}</b></div>
           ${h.satirIndirim ? html`<div class="oz-satir eksi"><span>${maliyetli ? 'Ürün indirimleri (liste fiyatına göre)' : 'Satır iskontoları'}</span><b>−${tl(h.satirIndirim)}</b></div>` : null}
@@ -1822,9 +1824,9 @@ function UrunDetay({ u, toptanGor, tabanGor, kapat }) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="seri">${u.kategori}</span>${u.seri ? html`<span class="seri">${u.seri}</span>` : null}<${OzelRozet} u=${u} stok />${u.stokNot ? html`<span class="rozet rozet-amber">${u.stokNot}</span>` : null}</div>
         <div style="display:flex;gap:22px;margin-top:14px;flex-wrap:wrap">
           <div><small class="soluk">${u.kategori === 'Set' ? 'Liste fiyatı toplamı' : 'Perakende'}</small><div style="font-size:22px;font-weight:800">${tl(u.perakende)}</div></div>
-          ${tabanGor && u.ozel ? html`<div><small class="soluk">${ozelFiyatAd(u.ozel.liste)}</small><div style="font-size:22px;font-weight:700;color:var(--teal-700)">${tl(u.ozel.fiyat)}</div>
+          ${tabanGor && u.ozel ? html`<div><small class="soluk">${ozelFiyatAd(u.ozel.liste)}</small><div style="font-size:22px;font-weight:700;color:var(--teal-700)">${tlKurus(u.ozel.fiyat)}</div>
               <small class="soluk">${toptanGor && u.toptan > 0 && Math.abs(u.toptan - u.ozel.fiyat) >= 1 ? `Dinamik listede toptan ${tl(u.toptan)} · ` : ''}Teklif fiyatı bu fiyattan kurulur, iskonto girilmez; ${kampanyaDisi(u.ozel.liste) ? 'başka kampanyaya girmez' : u.kategori === 'Kahve Makinesi' ? 'kahve makinesi kampanyasına girmez' : 'ikili kampanyalara girer'}</small></div>
-            ${u.ozel.web ? html`<div><small class="soluk">Web'de en ucuz</small><div style="font-size:22px;font-weight:700">${tl(u.ozel.web)}</div><small class="soluk">Kampanya listesindeki web fiyatı</small></div>` : null}`
+            ${u.ozel.web ? html`<div><small class="soluk">Web'de en ucuz</small><div style="font-size:22px;font-weight:700">${tlKurus(u.ozel.web)}</div><small class="soluk">Kampanya listesindeki web fiyatı</small></div>` : null}`
           : tabanGor ? (() => { const tp = urunMaliyet(u); return html`<div><small class="soluk">Net toptan</small><div style="font-size:22px;font-weight:700;color:var(${tp.toptanTahmini ? '--amber' : '--teal-700'})">${tp.toptanTahmini ? '~' : ''}${tl(tp.maliyet)}</div>${tp.toptanTahmini ? html`<small class="toptan-yok">${tp.toptanNeden || 'Toptan fiyatı yok'} · perakende × ${yuzde(toptanOrani())}</small>` : html`<small class="soluk">${toptanGor && tp.toptan ? `Toptan ${tl(tp.toptan)} − montaj fiyat farkı + lojistik` : 'Teklif fiyatı bundan iskontoyla kurulur'}</small>`}</div>`; })() : null}
           ${u.setFiyat ? html`<div><small class="soluk">Set fiyatı</small><div style="font-size:22px;font-weight:800;color:var(--teal-700)">${tl(u.setFiyat)}</div><small class="soluk">İskonto girilmez</small></div>` : null}
           ${u.setAvantaj ? html`<div><small class="soluk">Set avantajı</small><div style="font-size:22px;font-weight:700;color:var(--green)">${tl(u.setAvantaj)}</div></div>` : null}
@@ -1917,7 +1919,7 @@ function Urunler({ k, yukleAc }) {
           return html`<tr class="tik" onClick=${() => setDetay(u)}>
           <td><div class="urun-hucre"><${UrunGorsel} u=${u} boyut=${48} /><div><span class="kod">${u.kod}${u.ozel ? html`<span class="kod-rozet"><${OzelRozet} u=${u} stok /></span>` : null}${u.setFiyat ? html`<span class="kod-rozet"><span class="rozet rozet-teal">Set fiyatı ${tl(u.setFiyat)}</span></span>` : null}</span><small>${u.ad}</small></div></div></td>
           <td class="gizle-mobil"><span class="seri">${kategoriKisa(u.kategori)}</span></td>
-          ${tabanGor ? html`<td class="sag">${tp.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(tp.toptanNeden, toptanOrani())}>~${tl(tp.maliyet)}<small>${tp.toptanNeden}</small></span>` : html`<span><b class="maliyet-sayi">${tl(tp.maliyet)}</b>${u.ozel ? html`<small class=${'ozel-fiyat ' + u.ozel.liste}>${ozelFiyatAd(u.ozel.liste)}</small>` : null}${toptanGor && tp.toptan && Math.abs(tp.maliyet - tp.toptan) >= 1 ? html`<small class="soluk">toptan ${tl(tp.toptan)}</small>` : null}</span>`}</td>` : null}
+          ${tabanGor ? html`<td class="sag">${tp.toptanTahmini ? html`<span class="toptan-yok" title=${tahminiAcikla(tp.toptanNeden, toptanOrani())}>~${tl(tp.maliyet)}<small>${tp.toptanNeden}</small></span>` : html`<span><b class="maliyet-sayi">${(u.ozel ? tlKurus : tl)(tp.maliyet)}</b>${u.ozel ? html`<small class=${'ozel-fiyat ' + u.ozel.liste}>${ozelFiyatAd(u.ozel.liste)}</small>` : null}${toptanGor && tp.toptan && Math.abs(tp.maliyet - tp.toptan) >= 1 ? html`<small class="soluk">toptan ${tl(tp.toptan)}</small>` : null}</span>`}</td>` : null}
           <td class="sag"><b>${tl(u.perakende)}</b></td>
           ${toptanGor ? html`<td class="sag gizle-mobil"><span class=${'marj ' + (marj == null ? '' : tp.toptanTahmini ? 'gri' : marj < 0.08 ? 'amber' : 'yesil')} title=${u.ozel ? (marj == null ? 'Özel fiyatlı ürün' : `Toptana göre payı (${ozelFiyatAd(u.ozel.liste).toLocaleLowerCase('tr-TR')})`) : tp.toptanTahmini ? 'Tahmini toptanla' : 'Perakendenin maliyete göre payı'}>${marj == null ? '—' : (tp.toptanTahmini ? '~' : '') + yuzde(marj)}</span></td>` : null}</tr>`; })}</tbody></table></div>
       ${!liste.length ? html`<${Bos} ikon="kutu" baslik="Ürün bulunamadı" />` : null}
