@@ -1273,3 +1273,21 @@ button.secim.online:hover { border-color: #A3236E; background: #FDF0F7; }
 .kpi.tikla.rp-online-kutu.secili { border-color: #A3236E; box-shadow: inset 0 0 0 1px #A3236E; background: linear-gradient(180deg, #FDF0F7, #fff 70%); }
 .online-yazi { color: #A3236E; }
 .tablo td small.rp-odeme-mobil.online { color: #A3236E; }
+
+/* yeni teklif: ödeme seçenekleri (16 Ara 2026). Masaüstünde sol sütunda ürünlerin altında, telefonda özetin altında. Özet iki satırı
+   kaplar; ikinci satır 1fr olduğundan özet uzunsa boşluk ürün kartıyla ödeme kartının arasına değil alta düşer */
+.form-izgara { grid-template-rows: auto 1fr; }
+.form-izgara > .form-sol { grid-column: 1; grid-row: 1; }
+.form-izgara > .ozet-kart { grid-column: 2; grid-row: 1 / span 2; }
+.form-izgara > .form-taksit { grid-column: 1; grid-row: 2; min-width: 0; }
+.form-taksit .taksit-ic { border-top: 0; padding-top: 0; }
+.form-taksit .taksit { margin-top: 14px; }
+@media (max-width: 1100px) {
+  .form-izgara { grid-template-rows: none; }
+  .form-izgara > .form-sol, .form-izgara > .ozet-kart, .form-izgara > .form-taksit { grid-column: auto; grid-row: auto; }
+}
+/* telefonda personel ekranlarındaki ödeme tablosu (yeni teklif ve teklif ayrıntısı) kart içinde yana kaymadan sığsın */
+@media (max-width: 420px) {
+  .taksit-ic { padding: 4px 8px 14px; }
+  .taksit-ic .taksit-tablo th, .taksit-ic .taksit-tablo td { padding: 8px 3px; }
+}

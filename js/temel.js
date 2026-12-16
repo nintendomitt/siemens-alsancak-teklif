@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=41';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=41';
+import { DEMO_KATALOG } from './katalog.js?v=42';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=42';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -1270,6 +1270,8 @@ export function teklifPaketi(t, d) {
     k: (t.kampanyalar || []).filter((x) => x.hakedis > 0).map((x) => [x.musteriAd || x.ad, x.hakedis, x.kodlar]),
     hd: (t.kampanyalar || []).filter((x) => x.tur === 'hediye' && x.hediyeKod).map((x) => [x.ad, x.hediyeKod]),
     c: (t.cekler || []).map((x) => [x.kod, x.tutar, x.musteriAd || 'Hediye çeki']),
+    // o: oluşturulmamış teklifin önizlemesi (yeni teklif ekranındaki "Müşteri görünümü"; teklif no ve anahtar yok)
+    ...(t.onizleme ? { o: 1 } : {}),
   };
 }
 // kısa link: #/k/<teklif no>.<anahtar>; müşteri sayfası teklifi sunucudan okur (musteri_paket). Eski uzun linkler (#/t/…) çalışmaya devam eder.

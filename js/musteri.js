@@ -1,8 +1,8 @@
 // Müşterinin linkten açtığı teklif sayfası (giriş gerekmez)
 import { html, useState, useEffect, useMemo } from '../vendor/preact-htm.js';
-import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl, onlineTutari, ONLINE_TAKSIT } from './temel.js?v=41';
-import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=41';
-import { TAKSIT } from './taksit.js?v=41';
+import { paketCoz, urunBul, hesapla, tl, yuzde, yuzdeSayi, tarih, kalanGun, fiyatAyi, veri, SUBELER, waLink, basHarf, SUBE_RENK, musteriOlay, musteriPaketAl, onlineTutari, ONLINE_TAKSIT } from './temel.js?v=42';
+import { Ikon, UrunGorsel, Modal, Toaster } from './ui.js?v=42';
+import { TAKSIT } from './taksit.js?v=42';
 
 const yuzdeYaz = (x) => '%' + String(x).replace('.', ',');
 // ürünün liste fiyatına göre indirimi: perakende teklifinde satır iskontosu, maliyet + kâr teklifinde fiyat farkından (tam sayı)
@@ -94,7 +94,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
   }, [kisa]);
   // müşteri linki açınca sunucuya "gördü" yazılır (giriş gerekmez, linkteki anahtarla); daha önce onayladıysa gösterilir
   useEffect(() => {
-    document.title = p ? `Teklifiniz ${p.id} · Siemens Alsancak` : 'Teklif bulunamadı · Siemens Alsancak';
+    document.title = p ? `Teklifiniz${p.id ? ' ' + p.id : ''} · Siemens Alsancak` : 'Teklif bulunamadı · Siemens Alsancak';
     if (!p || !anahtar) return;
     musteriOlay(p.id, anahtar, onizleme ? 'durum' : 'gordu').then((d) => { if (d === 'onaylandi' && !onizleme) setOnay('tamam'); });
   }, [p]);
@@ -147,12 +147,14 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
     setOnay('yeni');
   };
   return html`<div class="mt">
-    ${onizleme ? html`<div class="mt-onizleme"><${Ikon} ad="goz" boyut=${14} />Önizleme: müşteriniz bu sayfayı böyle görür. Buradaki onay kayda geçmez.</div>` : null}
-    <header class="mt-ust"><div class="mt-ust-ic"><img src="img/logo-acik.png" alt="Siemens Alsancak" /><div class="mt-no"><small>Teklif no</small><b>${p.id}</b></div></div></header>
+    ${onizleme ? html`<div class="mt-onizleme"><${Ikon} ad="goz" boyut=${14} />${!p.o ? 'Önizleme: müşteriniz bu sayfayı böyle görür. Buradaki onay kayda geçmez.'
+      : p.id ? 'Önizleme: ekrandaki değişiklikler henüz kaydedilmedi. Sekmeyi kapatıp teklife dönebilirsiniz.'
+      : 'Önizleme: teklif henüz oluşturulmadı. Müşteriniz linki açınca bu sayfayı görür; sekmeyi kapatıp teklife dönebilirsiniz.'}</div>` : null}
+    <header class="mt-ust"><div class="mt-ust-ic"><img src="img/logo-acik.png" alt="Siemens Alsancak" />${p.id ? html`<div class="mt-no"><small>Teklif no</small><b>${p.id}</b></div>` : null}</div></header>
     <main class="mt-govde">
       <section class="mt-hero">
         <small>Size özel teklif</small>
-        <h1>${p.m}</h1>
+        ${p.m ? html`<h1>${p.m}</h1>` : null}
         <p>Siemens Alsancak · ${p.s} şubesi · ${tarih(p.d)}</p>
         ${kisi ? html`<p class="mt-kisi">Hazırlayan: <b>${kisi}</b>${p.hu ? ` (${p.hu})` : ''}</p>` : null}
         <div class="mt-hero-alt">
@@ -201,7 +203,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
           <div><small>Teklifi hazırlayan</small><b>${p.h || 'Satış ekibi'}</b><small>${kisi && p.hu ? p.hu + ' · ' : ''}${p.s} şubesi</small></div></div>
         <div class="mt-iletisim-btn">
           <a class="btn btn-buyuk" href=${telLink}><${Ikon} ad="telefon" />Ara</a>
-          ${p.ht ? html`<a class="btn btn-wa btn-buyuk" href=${waLink(p.ht, `Merhaba, ${p.id} numaralı teklif hakkında bilgi almak istiyorum.`)} target="_blank" rel="noopener"><${Ikon} ad="mesaj" />WhatsApp</a>` : null}
+          ${p.ht ? html`<a class="btn btn-wa btn-buyuk" href=${waLink(p.ht, p.id ? `Merhaba, ${p.id} numaralı teklif hakkında bilgi almak istiyorum.` : 'Merhaba, teklif hakkında bilgi almak istiyorum.')} target="_blank" rel="noopener"><${Ikon} ad="mesaj" />WhatsApp</a>` : null}
         </div>
       </section>
       <footer class="mt-alt"><img src="img/logo-acik.png" alt="Siemens Alsancak" /><p>${SUBELER.join(' · ')}</p><p>${tel}</p></footer>
@@ -213,7 +215,7 @@ export function MusteriTeklif({ paket, kisa, onizleme }) {
           : html`<button class="btn btn-ana btn-buyuk" onClick=${() => setOnay('sor')}>Teklifi onayla</button>`}
     </div></div>
     ${detay ? html`<${UrunSayfasi} s=${detay} kapat=${() => setDetay(null)} />` : null}
-    ${onay === 'sor' ? html`<${Modal} baslik="Teklifi onaylıyor musunuz?" alt=${`${p.id} · ${tl(h.genel)}`} kapat=${() => setOnay(null)}
+    ${onay === 'sor' ? html`<${Modal} baslik="Teklifi onaylıyor musunuz?" alt=${p.id ? `${p.id} · ${tl(h.genel)}` : tl(h.genel)} kapat=${() => setOnay(null)}
       alttaki=${html`<button class="btn" onClick=${() => setOnay(null)}>Vazgeç</button><button class="btn btn-ana" onClick=${onayla}><${Ikon} ad="onay" boyut=${16} />Evet, onaylıyorum</button>`}>
       <p class="soluk">Onayınız ${p.s} şubesine iletilir; ekibimiz teslimat ve ödeme için sizi arar.</p><//>` : null}
     ${onay === 'yeni' ? html`<${Modal} kapat=${() => setOnay('tamam')}>

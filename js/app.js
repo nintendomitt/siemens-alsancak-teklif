@@ -9,12 +9,12 @@ import {
   teklifHesap, maliyetModu, fiyatla, iskontoBul, maliyetIskontosu, maliyetAl, yeniSurumVarMi, ozelListe, urunGorunum, kampanyaDisi, satirEki, ozelsizTaban, onlineTutari, ONLINE_TAKSIT,
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
-} from './temel.js?v=41';
-import { TAKSIT } from './taksit.js?v=41';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=41';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=41';
-import { ListeYukle, sablonIndir } from './yukle.js?v=41';
-import { Raporlar } from './rapor.js?v=41';
+} from './temel.js?v=42';
+import { TAKSIT } from './taksit.js?v=42';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=42';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=42';
+import { ListeYukle, sablonIndir } from './yukle.js?v=42';
+import { Raporlar } from './rapor.js?v=42';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -872,6 +872,19 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
     if (farklar.length) { setGerekce(''); setModal({ tip: 'cakisma', farklar }); return; }
     kaydetVeGit(limitAsim ? 'onay-bekliyor' : 'gonderildi');
   }
+  // Mağazanın isteği (16 Ara 2026, Mito üzerinden): taksitli tutarları görmek için teklifi oluşturmak gerekiyordu. Ödeme tablosu
+  // artık formun altında canlı (müşteri sayfasındaki TaksitTablosu, genel toplamla değişir), "Müşteri görünümü" de teklifi
+  // oluşturmadan müşterinin göreceği sayfayı yeni sekmede açar. Teklif linkin içinde taşınır (#/t/…?onizleme), sunucuya bir şey
+  // yazılmaz; düzenlenen teklifte kayıtlı hali değil ekrandaki hali görünür (linkAnahtar verilmez, o: önizleme işareti).
+  const onizle = () => {
+    if (elleHata) { setHata((x) => ({ ...x, elle: elleHata })); toast(elleHata, 'hata'); return; }
+    const simdi = new Date().toISOString();
+    const t = { id: duzenleId || '', onizleme: true, olusturma: simdi, gecerlilik: teklifBitisi(simdi, gun), sube, kullaniciId: hazirlayan.id,
+      musteri: { ad: musteri.ad.trim() }, ekIskonto: ekG, notMusteri: not.trim(), fiyatModu: maliyetli ? 'maliyet' : 'perakende',
+      kalemler: kalemlerF.map((x) => ({ kod: x.kod, ad: x.ad, adet: x.adet, perakende: x.perakende, iskonto: x.iskonto || 0, ...(maliyetli ? { fiyat: x.fiyat } : {}), ...(x.liste ? { liste: x.liste } : {}) })),
+      kampanyalar: kmp.uygulanan, cekler: kmp.cekler };
+    window.open(musteriLinki(t, db, true), '_blank', 'noopener');
+  };
   const gerekceyleDevam = () => {
     const f = modal.farklar;
     const ilgili = [...new Set(f.map((x) => x.teklif.id))];
@@ -975,8 +988,10 @@ function TeklifFormu({ k, kaynakId, duzenleId, demo }) {
           <textarea rows="2" placeholder="Ör. Eski cihazınızı teslimatta alıyoruz." value=${not} onInput=${(e) => setNot(e.target.value)}></textarea></label>
         <div class="yetki-not"><${Ikon} ad="kalkan" boyut=${14} />${limit >= 100 ? 'İskonto sınırınız yok (yönetici)' : `İskonto sınırınız ${yuzdeSayi(limit)}${maliyetli ? ' (net toptandan)' : ''}; üstü yönetici onayına gider`}</div>
         <button class="btn btn-ana btn-buyuk tam" onClick=${() => olustur(false)}><${Ikon} ad="link" />${limitAsim ? 'Onaya gönder' : 'Teklifi oluştur, link al'}</button>
+        <button class="btn tam" disabled=${!kalemler.length} title="Teklifi oluşturmadan müşterinin göreceği sayfayı yeni sekmede açar" onClick=${onizle}><${Ikon} ad="goz" boyut=${16} />Müşteri görünümü</button>
         <button class="btn tam" onClick=${() => olustur(true)}>Taslak olarak kaydet</button>
       </aside>
+      ${kalemler.length && h.genel > 0 ? html`<section class="kart form-taksit"><div class="taksit-ic"><${TaksitTablosu} tutar=${h.genel} online=${onlineTutari(h.satirlar, maliyetli)} /></div></section>` : null}
     </div>
     ${modal && modal.tip === 'cakisma' ? html`<${Modal} baslik="Farklı fiyat uyarısı" alt="Bu müşteriye başka şubeden verilen fiyatla sizin fiyatınız aynı değil." kapat=${() => setModal(null)} genislik="genis">
       <div class="tablo-kap" style="border:1px solid var(--line);border-radius:12px"><table class="tablo kompakt"><thead><tr><th>Ürün</th><th>Önceki teklif</th><th class="sag">Onların fiyatı</th><th class="sag">Sizin fiyatınız</th><th class="sag">Fark</th></tr></thead>
