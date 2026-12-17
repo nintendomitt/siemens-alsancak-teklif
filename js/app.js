@@ -10,12 +10,12 @@ import {
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
   ozelFiyatKaydet, ozelFiyatSil, fiyatIslemleri,
-} from './temel.js?v=43';
-import { TAKSIT } from './taksit.js?v=43';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=43';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=43';
-import { ListeYukle, sablonIndir } from './yukle.js?v=43';
-import { Raporlar } from './rapor.js?v=43';
+} from './temel.js?v=44';
+import { TAKSIT } from './taksit.js?v=44';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=44';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=44';
+import { ListeYukle, sablonIndir } from './yukle.js?v=44';
+import { Raporlar } from './rapor.js?v=44';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -2105,8 +2105,8 @@ function Urunler({ k, yukleAc }) {
   const [detay, setDetay] = useState(null);
   const [ekle, setEkle] = useState(false);
   const yon = yoneticiMi(k);
-  // canlıda fiyat listesi Saturday tarafından her ay dinamik listeden güncellenir; buradan yükleme kapalı
-  const yukleyebilir = false;
+  // aylık dinamik listeyi yönetici yükler (v44, yukle.js); veritabanı işlevi de yalnız yöneticiye açık
+  const yukleyebilir = yon;
   const [yukle, setYukle] = useState(!!yukleAc && yukleyebilir);
   useEffect(() => { document.title = 'Fiyat listesi · Siemens Alsancak'; }, []);
   useEffect(() => { if (yukleAc && yukleyebilir) setYukle(true); }, [yukleAc]);
@@ -2132,15 +2132,14 @@ function Urunler({ k, yukleAc }) {
   return html`<div>
     <div class="sayfa-bas"><div><h1>Fiyat listesi</h1><p>Teklif fiyatları net toptandan (toptan − montaj fiyat farkı + lojistik) iskontoyla kurulur; perakende müşteriye liste fiyatı olarak görünür</p></div>
       <div class="eylemler">${yon ? html`<button class="btn" onClick=${() => setEkle(true)}><${Ikon} ad="arti" boyut=${16} />Listede olmayan ürün</button>` : null}<button class="btn" onClick=${() => sablonIndir(db.katalog.urunler)}><${Ikon} ad="indir" boyut=${16} />Listeyi indir (CSV)</button>
-        ${yukleyebilir ? html`<button class="btn btn-ana" onClick=${() => setYukle(true)}><${Ikon} ad="yukle" boyut=${16} />Yeni liste yükle</button>` : null}</div></div>
+        ${yukleyebilir ? html`<button class="btn btn-ana" onClick=${() => setYukle(true)}><${Ikon} ad="yukle" boyut=${16} />Fiyat listesi yükle</button>` : null}</div></div>
     <section class="kart liste-kart">
       <span class="ikon-kutu"><${Ikon} ad="tablo" boyut=${22} /></span>
-      <div><b>${s.ad}</b><small>${s.adet} ürün · ${s.yukleyen} yükledi · ${tarih(s.tarih)} ${saat(s.tarih)}${s.kaynak ? ' · ' + s.kaynak : ''}</small>
+      <div><b>${s.ad}</b><small>${urunler.length} ürün · ${s.yukleyen} yükledi · ${tarih(s.tarih)} ${saat(s.tarih)}${s.kaynak ? ' · ' + s.kaynak : ''}</small>
         ${din.url ? html`<small style="display:block;margin-top:4px;color:var(--teal-700)"><${Ikon} ad="link" boyut=${12} /> Bağlı tablo (dinamik liste) · son güncelleme ${din.son ? once(din.son) : '—'}</small>` : null}</div>
-      ${din.url && yukleyebilir ? html`<button class="btn btn-ikincil" onClick=${() => setYukle('dinamik')}><${Ikon} ad="yenile" boyut=${16} />Tablodan güncelle</button>` : null}
-      ${(db.katalog.gecmis || []).length ? html`<small class="soluk">${db.katalog.gecmis.length} önceki liste arşivde</small>` : null}
+            ${(db.katalog.gecmis || []).length ? html`<small class="soluk">${db.katalog.gecmis.length} önceki liste arşivde</small>` : null}
     </section>
-    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${db.katalog.toptanOrnek ? `${db.katalog.surum.ad}: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Gerçek toptan henüz yüklenmedi; toptanlar perakende × oranla tahmini.` : `${db.katalog.surum.ad}: ${urunler.length} ürün. Toptan fiyatlar dinamik listeden: yalnız yönetici ve toptan yetkisi olanlar görür, sitenin dosyalarında yer almaz. Yeni ayın listesi Saturday tarafından yüklenir.`}</div>` : null}
+    ${toptanGor ? html`<div class="not-serit"><${Ikon} ad="bilgi" boyut=${15} />${db.katalog.toptanOrnek ? `${db.katalog.surum.ad}: ${urunler.length} ürün, perakende fiyatlar listeden, görseller Siemens'ten. Gerçek toptan henüz yüklenmedi; toptanlar perakende × oranla tahmini.` : `${db.katalog.surum.ad}: ${urunler.length} ürün. Toptan fiyatlar dinamik listeden: yalnız yönetici ve toptan yetkisi olanlar görür, sitenin dosyalarında yer almaz. Yeni ayın listesini yönetici "Fiyat listesi yükle" ile yükler.`}</div>` : null}
     ${toptanGor && toptansiz.length ? html`<div class="serit amber"><${Ikon} ad="uyari" /><div><b>${toptansiz.length} üründe toptan fiyatı yok</b><small>Dinamik listede "satışa kapalı" ya da "phase-out" yazan ürünler. Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve raporda "toptan yok" uyarısı çıkar. Oranı Yönetim'den değiştirebilirsiniz.</small>
       <div class="eylem"><button class="btn btn-mini" onClick=${() => setKat(kat === 'toptansiz' ? null : 'toptansiz')}>${kat === 'toptansiz' ? 'Bütün ürünleri göster' : 'Bu ürünleri göster'}</button></div></div></div>` : null}
     ${ozelSay.sabit ? html`<div class="serit gri"><${Ikon} ad="kilit" /><div><b>${ozelSay.sabit} sabit fiyatlı ürün</b>
@@ -2182,7 +2181,7 @@ function Urunler({ k, yukleAc }) {
     </section>
     ${detay ? html`<${UrunDetay} u=${detay} k=${k} toptanGor=${toptanGor} tabanGor=${tabanGor} kapat=${() => setDetay(null)} />` : null}
     ${ekle ? html`<${UrunEkle} kapat=${() => setEkle(false)} ac=${(kod) => { const x = urunBul(kod); if (x) setDetay(x); }} />` : null}
-    ${yukle ? html`<${ListeYukle} k=${k} dinamik=${yukle === 'dinamik' ? din.url : ''} kapat=${() => { setYukle(false); if (location.hash.includes('yukle')) history.replaceState(null, '', '#/urunler'); }} />` : null}
+    ${yukle ? html`<${ListeYukle} k=${k} kapat=${() => { setYukle(false); if (location.hash.includes('yukle')) history.replaceState(null, '', '#/urunler'); }} />` : null}
   </div>`;
 }
 
@@ -2392,7 +2391,6 @@ function Yonetim({ k }) {
             <button class="ikon-btn" title="Kullanıcıyı kaldır" aria-label=${u.ad + ' kullanıcısını kaldır'} onClick=${() => setKaldirK(u)}><${Ikon} ad="cop" boyut=${16} /></button></span>` : null}</div>
         <${Anahtar} acik=${yon || u.yetki.tumunuGor} kapali=${yon} degis=${(v) => kd(u.id, (x) => { x.yetki.tumunuGor = v; })} etiket="Bütün şubelerin tekliflerini görsün" aciklama="Başka şubenin tekliflerinde müşteri adı ve telefonu gizli kalır. Kapalıyken yalnız kendi şubesini görür; çakışma uyarısı her durumda çıkar." />
         <${Anahtar} acik=${yon || u.yetki.toptanGor} kapali=${yon} degis=${(v) => kd(u.id, (x) => { x.yetki.toptanGor = v; })} etiket="Toptan fiyatı ve kârı görsün" />
-        <${Anahtar} acik=${yon || u.yetki.listeYukle} kapali=${yon} degis=${(v) => kd(u.id, (x) => { x.yetki.listeYukle = v; })} etiket="Fiyat listesi yükleyebilsin" />
         <div class="kk-sinir"><span>İskonto sınırı</span>${yon ? html`<span class="soluk">sınırsız</span>` : html`<${IskontoGirdi} deger=${u.yetki.maxIskonto} degis=${(v) => kd(u.id, (x) => { x.yetki.maxIskonto = v; })} kucuk enFazla=${50} />`}</div>
         <label class="alan"><span>WhatsApp / cep <em>(müşteri sayfasında görünür)</em></span><input value=${u.tel || ''} placeholder="05xx xxx xx xx" onChange=${(e) => kd(u.id, (x) => { x.tel = e.target.value.trim(); })} /></label>
       </div>`; })}</div>

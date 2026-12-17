@@ -1,138 +1,195 @@
-// Fiyat listesi yükleme: Excel / CSV / Google E-Tablo bağlantısı (dinamik liste)
+// Siemens Alsancak · Teklif Sistemi — aylık fiyat listesini yükleme (v44, 17 Ara 2026; yalnız yönetici) ve listeyi CSV indirme.
+// Şeref'in aylık dinamik listesi (ÜRÜN FİYAT DETAY sayfası olan Excel) ya da ayrı gelen kahve-süpürge kampanya dosyası. Dosya bu
+// bilgisayarda okunur (liste.js; kurallar Saturday'in aylık araçlarıyla aynı), önizlemeden sonra okunan satırlar tek işlemde
+// veritabanına yazılır (fiyat_listesi_yukle). Yüklemeden önceki hal saklanır: son yükleme "Geri al" ile bir kez geri alınır.
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
-import { degistir, sayiOku, kategoriTahmin, tl, yuzde, trKucuk, tarih, veri, toptanNedenYaz, toptanOrani } from './temel.js?v=43';
-import { DEMO_KATALOG } from './katalog.js?v=43';
-import { Ikon, Modal, toast } from './ui.js?v=43';
+import { tl, tlKurus, yuzde, tarih, saat, urunBul, fiyatListesiDurum, fiyatListesiYukle, fiyatListesiGeri } from './temel.js?v=44';
+import { Ikon, Modal, toast } from './ui.js?v=44';
 
-// ---------- okuma ----------
-let xlsxSoz = null;
-function xlsxYukle() {
-  if (window.XLSX) return Promise.resolve(window.XLSX);
-  if (!xlsxSoz) {
-    xlsxSoz = new Promise((ok, red) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.mini.min.js';
-      s.onload = () => ok(window.XLSX);
-      s.onerror = () => { xlsxSoz = null; red(new Error('Excel okuyucu yüklenemedi (internet bağlantısını kontrol edin)')); };
-      document.head.appendChild(s);
-    });
-  }
-  return xlsxSoz;
-}
-export function csvOku(metin) {
-  metin = metin.replace(/^﻿/, '');
-  const ilk = metin.split(/\r?\n/).slice(0, 5).join('\n');
-  const say = (c) => ilk.split(c).length - 1;
-  const ayrac = [';', '\t', ','].sort((a, b) => say(b) - say(a))[0];
-  const satirlar = [];
-  let satir = [];
-  let hucre = '';
-  let tirnak = false;
-  for (let i = 0; i < metin.length; i++) {
-    const c = metin[i];
-    if (tirnak) {
-      if (c === '"') { if (metin[i + 1] === '"') { hucre += '"'; i++; } else tirnak = false; } else hucre += c;
-    } else if (c === '"') tirnak = true;
-    else if (c === ayrac) { satir.push(hucre); hucre = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && metin[i + 1] === '\n') i++;
-      satir.push(hucre); satirlar.push(satir); satir = []; hucre = '';
-    } else hucre += c;
-  }
-  if (hucre || satir.length) { satir.push(hucre); satirlar.push(satir); }
-  return satirlar.filter((r) => r.some((x) => String(x).trim()));
-}
-async function dosyaOku(dosya) {
-  const ad = dosya.name.toLowerCase();
-  if (ad.endsWith('.csv') || ad.endsWith('.txt')) return [{ ad: dosya.name, satirlar: csvOku(await dosya.text()) }];
-  const X = await xlsxYukle();
-  const wb = X.read(await dosya.arrayBuffer(), { type: 'array' });
-  return wb.SheetNames.map((n) => ({ ad: n, satirlar: X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }).filter((r) => r.some((x) => String(x).trim())) }));
-}
-function sheetsCsv(url) {
-  const m = url.match(/docs\.google\.com\/spreadsheets\/d\/(e\/)?([a-zA-Z0-9_-]+)/);
-  if (!m) return url;
-  if (m[1]) return url.includes('output=csv') ? url : url.replace(/\/pub(html)?.*$/, '/pub?output=csv');
-  const gid = (url.match(/[#&?]gid=(\d+)/) || [])[1] || '0';
-  return `https://docs.google.com/spreadsheets/d/${m[2]}/export?format=csv&gid=${gid}`;
+const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const ayYaz = (ay) => { const [y, a] = String(ay || '').split('-').map(Number); return a >= 1 && a <= 12 ? `${AYLAR[a - 1]} ${y}` : String(ay || ''); };
+const aySecenek = (ay) => {
+  const [y, a] = String(ay).split('-').map(Number);
+  return [-2, -1, 0, 1, 2].map((i) => { const t = new Date(y, a - 1 + i, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; });
+};
+const LISTE_AD = { dinamik: 'Özel fiyat', kampanya: 'Kampanyalı', online: 'Siemens online', ex: 'EX stok', sabit: 'Sabit fiyat', set: 'Set fiyatı' };
+const ILK = 40; // ayrıntı tablolarında gösterilen satır
+const farkYaz = (f) => (f == null ? '—' : (f > 0 ? '+' : '') + yuzde(f));
+const farkSinif = (f) => (f == null ? '' : Math.abs(f) >= 0.3 ? 'kirmizi' : Math.abs(f) >= 0.1 ? 'amber' : 'soluk');
+const urunAdi = (kod) => { const u = urunBul(kod); return u && u.ad && u.ad !== kod ? u.ad : ''; };
+const fazlasi = (n) => (n > ILK ? html`<small class="soluk ly-fazla">ve ${n - ILK} satır daha</small>` : null);
+
+function Detay({ baslik, sayi, acik, children }) {
+  if (!sayi) return null;
+  return html`<details class="ly-detay" open=${!!acik}><summary><b>${baslik}</b><span class="rozet rozet-gri">${sayi}</span></summary><div class="ly-detay-ic">${children}</div></details>`;
 }
 
-// ---------- sütun eşleştirme ----------
-const ALANLAR = [
-  { ad: 'kod', etiket: 'Ürün kodu', zorunlu: true, re: /(ürün ?kodu|urun ?kodu|^kod|model|malzeme|^ürün$|^urun$|sku|stok kodu)/ },
-  { ad: 'perakende', etiket: 'Perakende fiyat', zorunlu: true, re: /(perakende|satış|satis|tsf|yeni fiyat|liste|online özel|^fiyat)/ },
-  { ad: 'toptan', etiket: 'Toptan fiyat', re: /(toptan|bayi|alış|alis|maliyet|net fiyat)/ },
-  { ad: 'ad', etiket: 'Ürün adı', re: /(ürün ?adı|urun ?adi|açıklama|aciklama|tanım|tanim|^ad$|isim)/ },
-  { ad: 'kategori', etiket: 'Kategori', re: /(kategori|grup|grub|^tür|^tur)/ },
-];
-const KOD_RE = /^[A-Z0-9][A-Z0-9\-/.]{3,}$/;
-function baslikBul(satirlar) {
-  let en = -1;
-  let puan = 0;
-  satirlar.slice(0, 15).forEach((r, i) => {
-    const p = r.filter((x) => typeof x === 'string' && ALANLAR.some((a) => a.re.test(trKucuk(x).trim()))).length;
-    if (p > puan) { puan = p; en = i; }
-  });
-  return en;
-}
-function tahmin(basliklar) {
-  const kul = new Set();
-  const es = {};
-  for (const a of ALANLAR) {
-    const i = basliklar.findIndex((b, j) => !kul.has(j) && a.re.test(trKucuk(String(b)).trim()));
-    es[a.ad] = i;
-    if (i >= 0) kul.add(i);
+export function ListeYukle({ k, kapat }) {
+  const [adim, setAdim] = useState('sec'); // sec → onizle → bitti
+  const [durum, setDurum] = useState(null); // şu anki fiyatlar ve son yükleme (fiyatListesiDurum)
+  const [lib, setLib] = useState(null); // liste.js (dosya seçilince yüklenir)
+  const [d, setD] = useState(null); // okunan dosya (listeOku)
+  const [dosyaAdi, setDosyaAdi] = useState('');
+  const [ay, setAy] = useState('');
+  const [koru, setKoru] = useState(null); // elle girilen satırlardan kalacak kodlar; null: varsayılan (EX stok kalır)
+  const [bekle, setBekle] = useState(''); // oku, yukle, geri
+  const [hata, setHata] = useState('');
+  const [sonuc, setSonuc] = useState(null);
+  const [geriSor, setGeriSor] = useState(false);
+  const [ustunde, setUstunde] = useState(false);
+  const dosyaRef = useRef(null);
+  const durumAl = async () => {
+    try { const x = await fiyatListesiDurum(); setDurum(x); return x; } catch (e) { setHata('Şu anki fiyatlar okunamadı: ' + ((e && e.message) || e)); return null; }
+  };
+  useEffect(() => { durumAl(); }, []);
+
+  const dosyaAl = async (dosya) => {
+    if (!dosya || bekle) return;
+    setHata(''); setGeriSor(false); setBekle('oku');
+    try {
+      if (!/\.xlsx$/i.test(dosya.name)) throw new Error('Yalnız Excel (.xlsx) dosyası okunur. Dosya .xls ise Excel\'de "Farklı Kaydet → Excel Çalışma Kitabı (.xlsx)" ile kaydedip yeniden seçin.');
+      if (dosya.size > 30 * 1024 * 1024) throw new Error('Dosya çok büyük (30 MB üstü).');
+      const L = lib || (await import('./liste.js?v=44'));
+      const [okunan, st] = await Promise.all([L.listeOku(await dosya.arrayBuffer(), dosya.name), durumAl()]);
+      if (!st) throw new Error('Şu anki fiyatlar okunamadı; bağlantıyı kontrol edip yeniden deneyin.');
+      setLib(L); setD(okunan); setDosyaAdi(dosya.name); setAy(okunan.ay); setKoru(null); setAdim('onizle');
+    } catch (e) { setHata((e && e.message) || String(e)); }
+    setBekle('');
+    if (dosyaRef.current) dosyaRef.current.value = '';
+  };
+
+  const plan = adim === 'onizle' && d && durum && lib ? lib.planla({ ...d, ay }, durum, koru) : null;
+  const koruDegis = (kod, v) => {
+    const s = new Set(plan.elle.filter((e) => e.koru).map((e) => e.kod));
+    if (v) s.add(kod); else s.delete(kod);
+    setKoru(s);
+  };
+  const yukle = async () => {
+    if (!plan || plan.engel.length || bekle) return;
+    setHata(''); setBekle('yukle');
+    const p = lib.yukleVerisi({ ...d, ay }, plan, dosyaAdi);
+    p.ozet = { urun: d.urunler ? d.urunler.length : 0, toptan: d.toptan ? d.toptan.length : 0, ozel: plan.ozel.length, uyari: d.uyari.length };
+    const r = await fiyatListesiYukle(p);
+    setBekle('');
+    if (r.hata) { setHata('Yüklenemedi: ' + r.hata + '. Hiçbir fiyat değişmedi.'); return; }
+    setSonuc(r.satir || {}); setAdim('bitti'); durumAl();
+    toast(d.tur === 'aylik' ? `${ayYaz(ay)} listesi yüklendi` : 'Kampanya fiyatları yüklendi');
+  };
+  const geriAl = async () => {
+    const y = durum && durum.sonYukleme;
+    if (!y || bekle) return;
+    setHata(''); setBekle('geri');
+    const r = await fiyatListesiGeri(y.id);
+    setBekle(''); setGeriSor(false);
+    if (r.hata) { setHata('Geri alınamadı: ' + r.hata); return; }
+    toast('Son yükleme geri alındı');
+    setSonuc(null); setD(null); setAdim('sec'); durumAl();
+  };
+
+  // son yükleme ve geri alma
+  const y = durum && durum.sonYukleme;
+  const sonKart = y ? html`<div class="ly-son">
+      <${Ikon} ad="saat" boyut=${16} />
+      <div><b>Son yükleme: ${y.dosya || (y.tur === 'aylik' ? 'aylık liste' : 'kampanya dosyası')}</b>
+        <small>${y.tur === 'aylik' ? 'Aylık dinamik liste' : 'Kahve-süpürge kampanyası'} · ${ayYaz(y.ay)} · ${y.kullanici || '—'} · ${tarih(y.zaman)} ${saat(y.zaman)}${y.geri_alindi ? ` · geri alındı (${y.geri_alan ? y.geri_alan + ', ' : ''}${tarih(y.geri_alindi)} ${saat(y.geri_alindi)})` : ''}</small></div>
+      ${!y.geri_alindi && !geriSor ? html`<button class="btn btn-mini btn-tehlike-cizgi" disabled=${!!bekle} onClick=${() => setGeriSor(true)}><${Ikon} ad="yenile" boyut=${13} />Geri al</button>` : null}
+    </div>` : null;
+  const geriKutu = geriSor && y && !y.geri_alindi ? html`<div class="uyari-satir kirmizi ly-onay"><${Ikon} ad="uyari" boyut=${15} />
+      <span><b>Son yükleme geri alınsın mı?</b> Liste fiyatları, toptanlar ve özel fiyat listeleri ${tarih(y.zaman)} ${saat(y.zaman)} yüklemesinden önceki haline döner. Bu yüklemeden sonra elle girilen fiyat değişiklikleri de geri alınır. Tekliflere bu yüklemeyle eklenen toptan ve maliyetler silinir; tekliflerin müşteri fiyatları değişmez.</span>
+      <span class="ly-onay-btn"><button class="btn btn-mini" onClick=${() => setGeriSor(false)}>Vazgeç</button>
+        <button class="btn btn-mini btn-tehlike-cizgi" disabled=${!!bekle} onClick=${geriAl}>${bekle === 'geri' ? 'Geri alınıyor…' : 'Evet, geri al'}</button></span></div>` : null;
+  const hataKutu = hata ? html`<div class="uyari-satir kirmizi" role="alert"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null;
+
+  let govde = null;
+  if (adim === 'sec') {
+    govde = html`<div class="ly">
+      ${sonKart}${geriKutu}
+      <div class=${'yukle-alan' + (ustunde ? ' ustunde' : '')} role="button" tabindex="0" onClick=${() => dosyaRef.current && dosyaRef.current.click()}
+        onKeyDown=${(e) => { if ((e.key === 'Enter' || e.key === ' ') && dosyaRef.current) { e.preventDefault(); dosyaRef.current.click(); } }}
+        onDragOver=${(e) => { e.preventDefault(); setUstunde(true); }} onDragLeave=${() => setUstunde(false)}
+        onDrop=${(e) => { e.preventDefault(); setUstunde(false); dosyaAl(e.dataTransfer.files[0]); }}>
+        <${Ikon} ad="yukle" boyut=${30} /><b>${bekle === 'oku' ? 'Okunuyor…' : 'Excel dosyasını buraya bırakın ya da seçin'}</b>
+        <small>Aylık dinamik liste ya da kahve-süpürge kampanya dosyası (.xlsx)</small>
+        <input ref=${dosyaRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="gizli" onChange=${(e) => dosyaAl(e.target.files[0])} />
+      </div>
+      ${hataKutu}
+      <p class="ipucu">Dosya bu bilgisayarda okunur; yüklemeden önce bütün değişiklikleri görürsünüz. <b>Aylık liste</b> liste fiyatlarını, toptanları ve özel fiyat listelerini (kampanyalı, Siemens online, EX stok, mağaza özel fiyatı) birlikte yeniler. <b>Kampanya dosyası</b> yalnız kampanyalı ve Siemens online fiyatları yeniler. Sabit fiyatlar ve set fiyatları yüklemeyle değişmez; verilmiş teklifler kendi fiyatlarıyla kalır.</p>
+    </div>`;
+  } else if (adim === 'onizle' && plan) {
+    const aylik = d.tur === 'aylik';
+    const sayfalar = aylik ? ['ÜRÜN FİYAT DETAY', d.bilgi.kampanyaSayfa, d.bilgi.exSayfa, 'FİYAT TEKLİF ET'].filter(Boolean) : [d.bilgi.kampanyaSayfa];
+    const buyuk = aylik ? plan.buyukPerakende.map((x) => ({ ...x, tur: 'Perakende' })).concat(plan.buyukToptan.map((x) => ({ ...x, tur: 'Toptan' })))
+      .sort((a, b) => Math.abs(b.fark) - Math.abs(a.fark)) : [];
+    const zam = aylik ? plan.perakendeDegisen.filter((x) => x.fark > 0).length : 0;
+    const degisim = (l) => { const x = plan.listeler[l]; return [x.eklenen.length ? `${x.eklenen.length} yeni` : '', x.cikan.length ? `${x.cikan.length} çıkıyor` : '', x.degisen.length ? `${x.degisen.length} fiyatı değişti` : ''].filter(Boolean).join(' · '); };
+    const fiyatTablo = (satirlar) => html`<div class="onizleme-tablo"><table class="tablo kompakt"><thead><tr><th>Kod</th><th class="sag">Şu an</th><th class="sag">Dosyada</th></tr></thead>
+      <tbody>${satirlar.slice(0, ILK).map((x) => html`<tr><td><b class="kod">${x.kod}</b>${x.tur ? html` <small class="soluk">${x.tur}</small>` : null}<small>${urunAdi(x.kod)}</small></td>
+        <td class="sag soluk">${tlKurus(x.eski)}</td><td class="sag"><b>${tlKurus(x.yeni)}</b><small class=${farkSinif(x.fark)}>${farkYaz(x.fark)}</small></td></tr>`)}</tbody></table></div>${fazlasi(satirlar.length)}`;
+    govde = html`<div class="ly">
+      <div class="ly-bas">
+        <span class="rozet rozet-teal"><${Ikon} ad="tablo" boyut=${13} />${dosyaAdi}</span>
+        <span class="rozet rozet-gri">${aylik ? 'Aylık dinamik liste' : 'Kahve-süpürge kampanyası'}</span>
+        <label class="ly-ay"><span>Liste ayı</span><select class="girdi" value=${ay} onChange=${(e) => setAy(e.target.value)}>${aySecenek(d.ay).map((a) => html`<option value=${a}>${ayYaz(a)}</option>`)}</select></label>
+        <small class="soluk ly-sayfalar">Okunan sayfalar: ${sayfalar.join(' · ')}</small>
+      </div>
+      ${plan.engel.map((m) => html`<div class="uyari-satir kirmizi"><${Ikon} ad="uyari" boyut=${15} /><span><b>${m}</b></span></div>`)}
+      ${hataKutu}
+      <div class="ly-kutular">
+        ${aylik ? html`<div class="ly-kutu"><small>Ürün</small><b>${d.urunler.length}</b><span>${plan.urunYeni.length} yeni · ${plan.urunCikan.length} listeden çıkıyor</span></div>
+          <div class=${'ly-kutu' + (buyuk.length ? ' uyari' : '')}><small>Perakendesi değişen</small><b>${plan.perakendeDegisen.length}</b><span>${zam} zam · ${plan.perakendeDegisen.length - zam} indirim${plan.buyukPerakende.length ? ` · ${plan.buyukPerakende.length} tanesi %10'dan çok` : ''}</span></div>
+          <div class="ly-kutu"><small>Toptan</small><b>${d.toptan.length}</b><span>${plan.toptanDegisen.length} değişti · ${plan.toptanYok.length} üründe toptan yok</span></div>` : null}
+        ${plan.hedef.map((l) => html`<div class="ly-kutu"><small>${LISTE_AD[l]}</small><b>${plan.listeler[l].yeni}</b><span>${degisim(l) || 'değişiklik yok'}</span></div>`)}
+      </div>
+      ${buyuk.length ? html`<div class="uyari-satir amber"><${Ikon} ad="uyari" boyut=${15} /><span><b>${buyuk.length} fiyat %10'dan çok değişiyor.</b> Kırmızılar %30'dan çok. Dosya yanlış ya da hücreler kaymış olabilir; emin değilseniz yüklemeyin.</span></div>
+        ${fiyatTablo(buyuk)}` : null}
+      ${plan.sabitCakisan.length ? html`<div class="uyari-satir amber"><${Ikon} ad="kilit" boyut=${15} /><span><b>${plan.sabitCakisan.length} ürünün sabit ya da set fiyatı var</b>; dosyadaki fiyatları yazılmayacak, sabit fiyat geçer: ${plan.sabitCakisan.map((x) => x.kod).join(', ')}.</span></div>` : null}
+      ${plan.baskaListe.length ? html`<div class="uyari-satir mavi"><${Ikon} ad="bilgi" boyut=${15} /><span><b>${plan.baskaListe.length} ürün şu an başka bir listede</b>; dosyadaki geçer: ${plan.baskaListe.map((x) => `${x.yeni.kod} (${LISTE_AD[x.eski.liste] || x.eski.liste} → ${LISTE_AD[x.yeni.liste]})`).join(', ')}.</span></div>` : null}
+      ${plan.elle.length ? html`<div class="ly-elle">
+        <div class="ly-alt-bas"><b>Uygulamadan elle girilen fiyatlar (${plan.elle.length})</b><small>Bu listeler dosyadan yenilenir. İşaretli olanlar yüklemeden sonra da kalır, işaretsizler silinir. Dosyada aynı ürün varsa dosyadaki fiyat geçer.</small></div>
+        <div class="onizleme-tablo"><table class="tablo kompakt"><thead><tr><th class="ly-kalsin">Kalsın</th><th>Kod</th><th class="sag">Fiyat</th></tr></thead>
+          <tbody>${plan.elle.map((e) => html`<tr><td class="ly-kalsin">${e.dosyada ? html`<small class="soluk">dosyadaki geçer</small>` : html`<label class="ly-kutucuk"><input type="checkbox" checked=${e.koru} onChange=${(ev) => koruDegis(e.kod, ev.target.checked)} aria-label=${e.kod + ' kalsın'} /></label>`}</td>
+            <td><b class="kod">${e.kod}</b><small>${urunAdi(e.urun_kod) || e.ad || ''}</small><small>${LISTE_AD[e.liste] || e.liste} · ${e.degistiren || '—'} girdi${e.baskaDosyada ? ` · dosyada ${LISTE_AD[e.baskaDosyada] || e.baskaDosyada} listesinde de var` : ''}</small></td>
+            <td class="sag"><b>${tlKurus(Number(e.fiyat))}</b></td></tr>`)}</tbody></table></div>
+      </div>` : null}
+      <div class="ly-detaylar">
+        ${plan.hedef.map((l) => { const x = plan.listeler[l]; const n = x.eklenen.length + x.cikan.length + x.degisen.length; return html`<${Detay} baslik=${`${LISTE_AD[l]} · ${x.yeni} satır · ${degisim(l)}`} sayi=${n}>
+          <div class="onizleme-tablo"><table class="tablo kompakt"><thead><tr><th>Kod</th><th>Durum</th><th class="sag">Şu an</th><th class="sag">Dosyada</th></tr></thead>
+            <tbody>${x.eklenen.map((r) => ['Yeni', r, null, r.fiyat]).concat(x.degisen.map((r) => ['Değişti', r, r.eskiFiyat, r.fiyat]), x.cikan.map((r) => ['Çıkıyor', r, Number(r.fiyat), null])).slice(0, ILK)
+              .map(([t, r, e, yn]) => html`<tr><td><b class="kod">${r.kod}</b><small>${urunAdi(r.urun_kod || r.kod) || r.ad || ''}</small></td><td><span class=${'rozet ' + (t === 'Yeni' ? 'rozet-teal' : t === 'Çıkıyor' ? 'rozet-gri' : 'rozet-amber')}>${t}</span></td>
+                <td class="sag soluk">${e != null ? tlKurus(e) : '—'}</td><td class="sag"><b>${yn != null ? tlKurus(yn) : '—'}</b></td></tr>`)}</tbody></table></div>${fazlasi(n)}<//>`; })}
+        ${aylik ? html`
+          <${Detay} baslik="Listeye yeni giren ürünler" sayi=${plan.urunYeni.length}>
+            <div class="onizleme-tablo"><table class="tablo kompakt"><thead><tr><th>Kod</th><th>Ürün grubu</th><th class="sag">Perakende</th><th>Katalogda</th></tr></thead>
+              <tbody>${plan.urunYeni.slice(0, ILK).map((u) => html`<tr><td><b class="kod">${u.kod}</b><small>${urunAdi(u.kod)}</small></td><td>${u.kategori}</td><td class="sag"><b>${tl(u.perakende)}</b></td>
+                <td>${u.katalogda ? html`<span class="rozet rozet-teal">adı ve görseli var</span>` : html`<span class="rozet rozet-gri">yalnız kod</span>`}</td></tr>`)}</tbody></table></div>${fazlasi(plan.urunYeni.length)}<//>
+          <${Detay} baslik="Listeden çıkan ürünler (fiyat listesinde pasifleşir; özel fiyatı olan kalır)" sayi=${plan.urunCikan.length}>
+            <div class="onizleme-tablo"><table class="tablo kompakt"><thead><tr><th>Kod</th><th class="sag">Şu anki perakende</th></tr></thead>
+              <tbody>${plan.urunCikan.slice(0, ILK).map((u) => html`<tr><td><b class="kod">${u.kod}</b><small>${urunAdi(u.kod)}</small></td><td class="sag">${tl(Number(u.perakende))}</td></tr>`)}</tbody></table></div>${fazlasi(plan.urunCikan.length)}<//>
+          <${Detay} baslik="Perakendesi değişen ürünler" sayi=${plan.perakendeDegisen.length}>${fiyatTablo(plan.perakendeDegisen)}<//>
+          <${Detay} baslik="Toptanı değişen ürünler" sayi=${plan.toptanDegisen.length}>${fiyatTablo(plan.toptanDegisen)}<//>
+          <${Detay} baslik="Toptanı listeden kalkan ürünler (toptan perakende × oranla tahmin edilir)" sayi=${plan.toptanKalkan.length}><p class="ly-kodlar">${plan.toptanKalkan.join(', ')}</p><//>` : null}
+        <${Detay} baslik="Dosyadaki uyarılar (bu satırlar alınmadı ya da kontrol edilmeli)" sayi=${d.uyari.length} acik=${d.uyari.length <= 5}>
+          <ul class="ly-uyarilar">${d.uyari.map((u) => html`<li>${u}</li>`)}</ul><//>
+      </div>
+      <p class="ipucu">${aylik ? `Yükleyince liste fiyatları, toptanlar ve özel fiyat listeleri bu dosyadakilerle değişir; sabit fiyatlar ve set fiyatları değişmez. Verilmiş teklifler kendi fiyatlarıyla kalır; tekliflerin eksik toptanı ve ${ayYaz(ay)} tekliflerinin eksik maliyeti yeni listeden tamamlanır.` : 'Yükleyince yalnız kampanyalı ve Siemens online fiyatlar bu dosyadakilerle değişir; liste fiyatları, toptanlar, EX stok ve mağaza özel fiyatları olduğu gibi kalır.'} Yanlışlık olursa son yüklemeyi geri alabilirsiniz.</p>
+    </div>`;
+  } else if (adim === 'bitti' && sonuc) {
+    govde = html`<div class="ly">
+      <div class="uyari-satir yesil"><${Ikon} ad="onay" boyut=${15} /><span><b>${d && d.tur === 'aylik' ? `${ayYaz(ay)} listesi yüklendi.` : 'Kampanya fiyatları yüklendi.'}</b>
+        ${[sonuc.urun ? `${sonuc.urun} ürünün liste fiyatı` : '', sonuc.toptan ? `${sonuc.toptan} ürünün toptanı` : '', `${sonuc.ozel || 0} özel fiyat`].filter(Boolean).join(', ')} yazıldı${sonuc.korunan ? `; elle girilen ${sonuc.korunan} fiyat kaldı` : ''}${sonuc.teklif ? `; ${sonuc.teklif} teklifin eksik toptanı tamamlandı` : ''}. Açık olan bütün sayfalar yeni fiyatları en geç 30 saniye içinde alır.</span></div>
+      ${hataKutu}${sonKart}${geriKutu}
+    </div>`;
   }
-  return es;
+  const alttaki = adim === 'onizle' ? html`<button class="btn" disabled=${!!bekle} onClick=${() => { setAdim('sec'); setD(null); setHata(''); }}>Başka dosya</button>
+      <button class="btn btn-ana" disabled=${!plan || plan.engel.length > 0 || !!bekle} onClick=${yukle}><${Ikon} ad="onay" boyut=${16} />${bekle === 'yukle' ? 'Yükleniyor…' : d && d.tur === 'aylik' ? 'Listeyi yükle' : 'Kampanya fiyatlarını yükle'}</button>`
+    : html`<button class=${'btn' + (adim === 'bitti' ? ' btn-ana' : '')} onClick=${kapat}>Kapat</button>`;
+  return html`<${Modal} baslik="Fiyat listesi yükle" alt=${adim === 'sec' ? 'Aylık dinamik liste ya da kahve-süpürge kampanya dosyası' : adim === 'onizle' ? 'Değişiklikleri kontrol edin, sonra yükleyin' : 'Yüklendi'}
+    kapat=${bekle ? null : kapat} genislik="cokgenis" alttaki=${alttaki}>
+    <div class="adimlar">${['sec', 'onizle', 'bitti'].map((a, i) => html`<span class=${i <= ['sec', 'onizle', 'bitti'].indexOf(adim) ? 'tamam' : ''}></span>`)}</div>
+    ${govde}
+  <//>`;
 }
-function coz(satirlar, bas, es) {
-  const m = new Map();
-  let atlanan = 0;
-  for (const r of satirlar.slice(bas + 1)) {
-    const kod = String(r[es.kod] ?? '').trim().toUpperCase().replace(/\s+/g, '');
-    const per = es.perakende >= 0 ? sayiOku(r[es.perakende]) : NaN;
-    if (!KOD_RE.test(kod) || !(per > 0)) { atlanan++; continue; }
-    const ham = es.toptan >= 0 ? String(r[es.toptan] ?? '').trim() : '';
-    const top = es.toptan >= 0 ? sayiOku(ham) : NaN;
-    m.set(kod, {
-      kod, perakende: Math.round(per), toptan: top > 0 ? Math.round(top) : null,
-      // toptan sütunu seçiliyse ve rakam yoksa: neden (dosyadaki yazı ya da BOŞ); sütun seçili değilse bilinmiyor (undefined)
-      toptanYok: es.toptan >= 0 && !(top > 0) ? (ham || 'BOŞ') : undefined,
-      ad: es.ad >= 0 ? String(r[es.ad] || '').trim() : '', kategori: es.kategori >= 0 ? String(r[es.kategori] || '').trim() : '',
-    });
-  }
-  return { urunler: [...m.values()], atlanan };
-}
-function karsilastir(mevcut, yeniler) {
-  const m = new Map(mevcut.filter((u) => u.perakende && !u.pasif).map((u) => [u.kod, u]));
-  const s = { yeni: [], zam: [], indirim: [], ayni: [] };
-  for (const y of yeniler) {
-    const e = m.get(y.kod);
-    if (!e) s.yeni.push({ y });
-    else if (y.perakende > e.perakende) s.zam.push({ y, e });
-    else if (y.perakende < e.perakende) s.indirim.push({ y, e });
-    else s.ayni.push({ y, e });
-  }
-  const k = new Set(yeniler.map((y) => y.kod));
-  s.disarida = mevcut.filter((u) => u.perakende && !u.pasif && !k.has(u.kod));
-  return s;
-}
-// dosyadan gelen toptan bilgisini ürüne işle: rakam varsa o, "yok" ise boşalt ve nedeni yaz, bilinmiyorsa dokunma
-function toptanIsle(u, y) {
-  if (y.toptan) { u.toptan = y.toptan; delete u.toptanYok; } else if (y.toptanYok !== undefined) { u.toptan = null; u.toptanYok = y.toptanYok; }
-  return u;
-}
-function zenginlestir(y) {
-  const bilinen = DEMO_KATALOG.find((u) => u.kod === y.kod);
-  if (bilinen) return toptanIsle({ ...bilinen, perakende: y.perakende, pasif: false }, y);
-  // kategori önce koddan (kampanya kurallarıyla aynı adlar), bulunamazsa dosyadaki grup
-  const tahmin = kategoriTahmin(y.kod);
-  // dosyada ürün adı yoksa (dinamik listede yok) ad yerine ürün grubu yazılır: "Buzdolabı", "Klima"
-  const grup = String(y.kategori || '').trim().replace(/^A\.\s*/i, 'Ankastre ');
-  const grupAdi = grup ? grup.charAt(0).toLocaleUpperCase('tr-TR') + grup.slice(1).toLocaleLowerCase('tr-TR') : '';
-  const kategori = tahmin !== 'Diğer' ? tahmin : (grupAdi || 'Diğer');
-  return toptanIsle({ kod: y.kod, ad: y.ad || (kategori !== 'Diğer' ? kategori : y.kod), kategori, grup, seri: '', gorsel: null, ozellik: [], oneCikan: [], perakende: y.perakende, toptan: null }, y);
-}
+
 export function sablonIndir(urunler) {
   const satir = [['Ürün Kodu', 'Ürün Adı', 'Kategori', 'Toptan Fiyat', 'Perakende Fiyat']]
     .concat(urunler.filter((u) => u.perakende && !u.pasif).map((u) => [u.kod, u.ad, u.kategori, u.toptan || u.toptanYok || '', u.perakende]));
@@ -144,161 +201,4 @@ export function sablonIndir(urunler) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-}
-
-// ---------- arayüz ----------
-export function ListeYukle({ k, kapat, dinamik }) {
-  const db = veri();
-  const [adim, setAdim] = useState(1);
-  const [kaynak, setKaynak] = useState('');
-  const [sayfalar, setSayfalar] = useState([]);
-  const [si, setSi] = useState(0);
-  const [bas, setBas] = useState(0);
-  const [es, setEs] = useState({});
-  const [url, setUrl] = useState(dinamik || '');
-  const [mod, setMod] = useState('guncelle');
-  const [listeAdi, setListeAdi] = useState('');
-  const [bekle, setBekle] = useState(false);
-  const [hata, setHata] = useState('');
-  const [ustunde, setUstunde] = useState(false);
-  const dosyaRef = useRef(null);
-
-  const hazirla = (sf, kaynakAdi, baglanti) => {
-    if (!sf.length || !sf.some((s) => s.satirlar.length)) throw new Error('Dosyada okunacak satır bulunamadı.');
-    // en çok ürün kodu içeren sayfayı seç
-    let enI = 0;
-    let enP = -1;
-    sf.forEach((s, i) => { const p = s.satirlar.filter((r) => r.some((x) => KOD_RE.test(String(x).trim().toUpperCase()))).length; if (p > enP) { enP = p; enI = i; } });
-    setSayfalar(sf); setKaynak(kaynakAdi); sayfaSec(sf, enI);
-    setListeAdi((baglanti ? 'Bağlı tablo' : kaynakAdi.replace(/\.(xlsx|xls|csv|txt)$/i, '')) + ' · ' + tarih(new Date().toISOString(), { day: 'numeric', month: 'long' }));
-    setAdim(2);
-  };
-  const sayfaSec = (sf, i) => {
-    const sat = sf[i].satirlar;
-    const b = Math.max(0, baslikBul(sat));
-    setSi(i); setBas(b); setEs(tahmin(sat[b] || []));
-  };
-  const dosyaAl = async (dosya) => {
-    if (!dosya) return;
-    setHata(''); setBekle(true);
-    try { hazirla(await dosyaOku(dosya), dosya.name, false); } catch (e) { setHata(e.message || String(e)); }
-    setBekle(false);
-  };
-  const baglantiAl = async (u) => {
-    const adres = (u || url).trim();
-    if (!adres) return;
-    setHata(''); setBekle(true);
-    try {
-      const y = await fetch(sheetsCsv(adres));
-      if (!y.ok) throw new Error('Tablo okunamadı (' + y.status + ')');
-      hazirla([{ ad: 'Bağlı tablo', satirlar: csvOku(await y.text()) }], adres, true);
-    } catch (e) {
-      setHata('Tabloya ulaşılamadı. Google E-Tablolar\'da Dosya → Paylaş → Web\'de yayınla → CSV seçip çıkan linki yapıştırın.');
-    }
-    setBekle(false);
-  };
-  useEffect(() => { if (dinamik) baglantiAl(dinamik); }, []);
-
-  const sf = sayfalar[si];
-  const basliklar = sf ? (sf.satirlar[bas] || []).map((x, i) => String(x || '').trim() || `Sütun ${i + 1}`) : [];
-  const sonuc = sf && es.kod >= 0 && es.perakende >= 0 ? coz(sf.satirlar, bas, es) : { urunler: [], atlanan: 0 };
-  const fark = adim === 3 ? karsilastir(db.katalog.urunler, sonuc.urunler) : null;
-  const ornek = (i) => { if (!sf || i < 0) return ''; const r = sf.satirlar.slice(bas + 1).find((x) => String(x[i] ?? '').trim()); return r ? String(r[i]).slice(0, 18) : ''; };
-  // toptanı olmayan satırlar, nedene göre (ör. 55 Satışa kapalı, 30 Phase-out)
-  const toptansiz = sonuc.urunler.filter((u) => u.toptanYok !== undefined);
-  const nedenler = Object.entries(toptansiz.reduce((a, u) => { const n = toptanNedenYaz(u.toptanYok); a[n] = (a[n] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
-  const toptansizOzet = toptansiz.length ? html`<div class="uyari-satir amber" style="margin-top:12px"><${Ikon} ad="uyari" boyut=${15} /><span><b>${toptansiz.length} üründe toptan fiyatı yok</b> (${nedenler.map(([n, c]) => `${c} ${n.toLocaleLowerCase('tr-TR')}`).join(', ')}). Bu ürünlerde toptan, perakende × ${yuzde(toptanOrani())} alınır; teklifte ve fiyat listesinde "toptan yok" uyarısı çıkar.</span></div>` : null;
-
-  const yayinla = () => {
-    const yeniler = sonuc.urunler;
-    const baglanti = /^https?:/.test(kaynak);
-    degistir((d) => {
-      const eski = d.katalog;
-      let urunler;
-      if (mod === 'guncelle') {
-        urunler = eski.urunler.map((u) => ({ ...u }));
-        const idx = new Map(urunler.map((u, i) => [u.kod, i]));
-        for (const y of yeniler) {
-          if (idx.has(y.kod)) { const u = urunler[idx.get(y.kod)]; u.perakende = y.perakende; toptanIsle(u, y); u.pasif = false; } else urunler.push(zenginlestir(y));
-        }
-      } else {
-        const harita = new Map(eski.urunler.map((u) => [u.kod, u]));
-        urunler = yeniler.map((y) => { const e = harita.get(y.kod); return e ? toptanIsle({ ...e, perakende: y.perakende, pasif: false }, y) : zenginlestir(y); });
-        const yk = new Set(yeniler.map((y) => y.kod));
-        for (const u of eski.urunler) if (!yk.has(u.kod)) urunler.push({ ...u, pasif: true });
-      }
-      d.katalog.gecmis = [eski.surum].concat(eski.gecmis || []).slice(0, 12);
-      d.katalog.urunler = urunler;
-      d.katalog.surum = { ad: listeAdi.trim() || 'Yeni liste', tarih: new Date().toISOString(), yukleyen: k.ad, adet: urunler.filter((u) => u.perakende && !u.pasif).length, kaynak: baglanti ? 'Google E-Tablo (bağlı)' : kaynak };
-      if (baglanti) d.katalog.dinamik = { url: kaynak, son: new Date().toISOString() };
-    });
-    toast(`Liste yayında · ${yeniler.length} ürün işlendi`);
-    kapat();
-  };
-
-  const alttaki = adim === 2 ? html`<button class="btn" onClick=${() => setAdim(1)}>Geri</button>
-      <button class="btn btn-ana" disabled=${!sonuc.urunler.length} onClick=${() => setAdim(3)}>Karşılaştır (${sonuc.urunler.length} ürün) <${Ikon} ad="sag" boyut=${16} /></button>`
-    : adim === 3 ? html`<button class="btn" onClick=${() => setAdim(2)}>Geri</button>
-      <button class="btn btn-ana" onClick=${yayinla}><${Ikon} ad="onay" boyut=${16} />Listeyi yayınla</button>` : null;
-
-  return html`<${Modal} baslik="Yeni fiyat listesi" alt=${adim === 1 ? 'Excel ya da CSV yükleyin, ya da bağlı bir tablo kullanın' : adim === 2 ? 'Sütunları eşleştirin' : 'Değişiklikleri kontrol edin'} kapat=${kapat} genislik="cokgenis" alttaki=${alttaki}>
-    <div class="adimlar">${[1, 2, 3].map((i) => html`<span class=${i <= adim ? 'tamam' : ''}></span>`)}</div>
-    ${adim === 1 ? html`<div>
-      <div class=${'yukle-alan' + (ustunde ? ' ustunde' : '')} onClick=${() => dosyaRef.current && dosyaRef.current.click()}
-        onDragOver=${(e) => { e.preventDefault(); setUstunde(true); }} onDragLeave=${() => setUstunde(false)}
-        onDrop=${(e) => { e.preventDefault(); setUstunde(false); dosyaAl(e.dataTransfer.files[0]); }}>
-        <${Ikon} ad="yukle" boyut=${30} /><b>${bekle ? 'Okunuyor…' : 'Dosyayı buraya bırakın ya da seçin'}</b>
-        <small>Excel (.xlsx, .xls) ya da CSV · başlık satırı ve sütunlar otomatik bulunur</small>
-        <input ref=${dosyaRef} type="file" accept=".xlsx,.xls,.csv,.txt" class="gizli" onChange=${(e) => dosyaAl(e.target.files[0])} />
-      </div>
-      <div class="veya">ya da dinamik liste</div>
-      <label class="alan"><span>Google E-Tablo bağlantısı</span>
-        <div style="display:flex;gap:8px"><input class="girdi" value=${url} onInput=${(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
-          <button class="btn btn-koyu" disabled=${!url.trim() || bekle} onClick=${() => baglantiAl()}>Bağla</button></div>
-        <small>Tablo güncellendikçe "Tablodan güncelle" ile fiyatlar tek tıkla yenilenir.</small></label>
-      ${hata ? html`<div class="uyari-satir kirmizi" style="margin-top:14px"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null}
-      <p class="ipucu">İpucu: "Listeyi indir (CSV)" ile mevcut listeyi şablon olarak alabilirsiniz. Önceden verilmiş teklifler kendi fiyatlarıyla kalır.</p>
-    </div>` : null}
-    ${adim === 2 && sf ? html`<div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
-        <span class="rozet rozet-teal"><${Ikon} ad="tablo" boyut=${13} />${kaynak.length > 60 ? 'Bağlı tablo' : kaynak}</span>
-        ${sayfalar.length > 1 ? html`<select class="girdi" style="width:auto" value=${si} onChange=${(e) => sayfaSec(sayfalar, Number(e.target.value))}>${sayfalar.map((s, i) => html`<option value=${i}>Sayfa: ${s.ad}</option>`)}</select>` : null}
-        <small class="soluk">Başlık satırı: ${bas + 1}. satır · ${sonuc.urunler.length} ürün okundu${sonuc.atlanan ? ` · ${sonuc.atlanan} satır atlandı (kod ya da fiyat yok)` : ''}</small>
-      </div>
-      <div class="eslestir">${ALANLAR.map((a) => html`<label class="alan"><span>${a.etiket}${a.zorunlu ? ' *' : ''}</span>
-        <select value=${es[a.ad]} onChange=${(e) => setEs({ ...es, [a.ad]: Number(e.target.value) })}>
-          <option value="-1">— yok —</option>${basliklar.map((b, i) => html`<option value=${i}>${b}${ornek(i) ? ` (ör. ${ornek(i)})` : ''}</option>`)}
-        </select></label>`)}</div>
-      ${es.kod < 0 || es.perakende < 0 ? html`<div class="uyari-satir amber"><${Ikon} ad="bilgi" boyut=${15} /><span>Ürün kodu ve perakende fiyat sütunlarını seçin.</span></div>` : html`<div class="onizleme-tablo"><table class="tablo kompakt">
-        <thead><tr><th>Kod</th><th>Ürün</th><th class="sag">Toptan</th><th class="sag">Perakende</th><th>Katalogda</th></tr></thead>
-        <tbody>${sonuc.urunler.slice(0, 8).map((u) => { const var_ = db.katalog.urunler.some((x) => x.kod === u.kod); return html`<tr><td><b class="kod">${u.kod}</b></td><td>${u.ad || html`<span class="soluk">—</span>`}</td>
-          <td class="sag">${u.toptan ? tl(u.toptan) : u.toptanYok !== undefined ? html`<span class="toptan-yok">~${tl(Math.round(u.perakende * toptanOrani()))}<small>${toptanNedenYaz(u.toptanYok)}</small></span>` : '—'}</td><td class="sag"><b>${tl(u.perakende)}</b></td><td>${var_ ? html`<span class="rozet rozet-teal">var</span>` : html`<span class="rozet rozet-gri">yeni</span>`}</td></tr>`; })}</tbody></table></div>`}
-      ${es.kod >= 0 && es.perakende >= 0 ? toptansizOzet : null}
-    </div>` : null}
-    ${adim === 3 && fark ? html`<div>
-      <div class="fark-ozet">
-        <span class="f-zam"><${Ikon} ad="yukle" boyut=${14} />${fark.zam.length} zam</span>
-        <span class="f-ind"><${Ikon} ad="indir" boyut=${14} />${fark.indirim.length} indirim</span>
-        <span class="f-yeni"><${Ikon} ad="arti" boyut=${14} />${fark.yeni.length} yeni ürün</span>
-        <span class="f-ayni">${fark.ayni.length} aynı</span>
-        ${fark.disarida.length ? html`<span class="f-cik">${fark.disarida.length} ürün bu dosyada yok</span>` : null}
-        ${toptansiz.length ? html`<span class="f-cik" style="background:var(--amber-50);color:var(--amber)">${toptansiz.length} üründe toptan yok</span>` : null}
-      </div>
-      ${toptansizOzet}
-      ${fark.zam.length + fark.indirim.length + fark.yeni.length ? html`<div class="onizleme-tablo"><table class="tablo kompakt">
-        <thead><tr><th>Kod</th><th>Durum</th><th class="sag">Eski perakende</th><th class="sag">Yeni perakende</th><th class="sag">Değişim</th></tr></thead>
-        <tbody>${[...fark.zam, ...fark.indirim, ...fark.yeni].slice(0, 60).map(({ y, e }) => html`<tr><td><b class="kod">${y.kod}</b><small>${y.ad || (e && e.ad) || ''}</small></td>
-          <td>${!e ? html`<span class="rozet" style="background:var(--blue-50);color:var(--blue)">Yeni</span>` : y.perakende > e.perakende ? html`<span class="rozet rozet-turuncu">Zam</span>` : html`<span class="rozet" style="background:var(--green-50);color:var(--green)">İndirim</span>`}</td>
-          <td class="sag soluk">${e ? tl(e.perakende) : '—'}</td><td class="sag"><b>${tl(y.perakende)}</b></td>
-          <td class=${'sag ' + (!e ? '' : y.perakende > e.perakende ? 'amber' : 'yesil')}>${e ? (y.perakende > e.perakende ? '+' : '') + yuzde((y.perakende - e.perakende) / e.perakende) : '—'}</td></tr>`)}</tbody></table></div>`
-        : html`<div class="uyari-satir yesil"><${Ikon} ad="onay" boyut=${15} /><span>Fiyatlar mevcut listeyle aynı.</span></div>`}
-      <div class="secenek-radyo">
-        <label class=${mod === 'guncelle' ? 'secili' : ''}><input type="radio" name="mod" checked=${mod === 'guncelle'} onChange=${() => setMod('guncelle')} />
-          <span><b>Mevcut listeyi güncelle (önerilen)</b><small>Dosyadaki ürünlerin fiyatı değişir, yeniler eklenir${fark.disarida.length ? `; dosyada olmayan ${fark.disarida.length} ürün olduğu gibi kalır` : ''}.</small></span></label>
-        <label class=${mod === 'degistir' ? 'secili' : ''}><input type="radio" name="mod" checked=${mod === 'degistir'} onChange=${() => setMod('degistir')} />
-          <span><b>Listeyi tamamen değiştir</b><small>Yeni tekliflerde yalnız bu dosyadaki ${sonuc.urunler.length} ürün çıkar.</small></span></label>
-      </div>
-      <label class="alan" style="margin-top:14px"><span>Liste adı</span><input value=${listeAdi} onInput=${(e) => setListeAdi(e.target.value)} /></label>
-    </div>` : null}
-  <//>`;
 }

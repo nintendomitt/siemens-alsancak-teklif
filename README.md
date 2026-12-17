@@ -6,7 +6,7 @@ Dört şube için ortak teklif modülünün taslak demosu. Hazırlayan: Saturday
 - Aynı müşteriye başka şubeden verilen teklifin uyarısı (çakışma kontrolü)
 - Müşteriye link olarak giden teklif sayfası
 - Şube bazında giriş ve yetkiler, iskonto sınırı, yönetici onayı
-- Excel / CSV ya da Google E-Tablo bağlantısıyla fiyat listesi yükleme
+- Yönetici aylık dinamik listeyi ve kahve-süpürge kampanya dosyasını (Excel) uygulamadan yükler; yüklemeden önce değişiklikleri görür, son yüklemeyi geri alabilir
 
 Demo verileri tarayıcıda saklanır; toptan fiyatlar örnektir. Ürün görselleri ve özellikleri Siemens Türkiye sitesinden alınmıştır.
 

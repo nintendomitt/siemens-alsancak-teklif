@@ -1,8 +1,8 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=43';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=43';
+import { DEMO_KATALOG } from './katalog.js?v=44';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=44';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -251,6 +251,8 @@ const haber = () => { surum++; dinleyiciler.forEach((f) => f()); };
 let hataYaz = (m) => console.warn(m);
 export function hataBildirici(f) { hataYaz = f; }
 
+// liste bilgisi: katalog.js'in listesi; yönetici uygulamadan yeni liste yükleyince fiyat_listesi ayarından gelir (v44)
+const varsayilanSurum = () => ({ ad: 'Aralık 2026 dinamik liste', tarih: '2026-12-01T12:00:00.000Z', yukleyen: 'Saturday Online', adet: DEMO_KATALOG.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Aralık dinamik fiyat listesi · görseller Siemens TR' });
 function bosDb() {
   return {
     surum: SURUM, oturum: null, yukleniyor: false, onayBekliyor: false, baglantiYok: false,
@@ -258,7 +260,7 @@ function bosDb() {
     katalog: {
       urunler: DEMO_KATALOG.map((u) => ({ ...u })),
       toptanOrnek: true, // gerçek toptan girişten sonra veritabanından gelir (yalnız yetkiliye); gelene kadar listede toptan yok
-      surum: { ad: 'Aralık 2026 dinamik liste', tarih: '2026-12-01T12:00:00.000Z', yukleyen: 'Saturday Online', adet: DEMO_KATALOG.filter((u) => u.perakende && !u.pasif).length, kaynak: '2026 Aralık dinamik fiyat listesi · görseller Siemens TR' },
+      surum: varsayilanSurum(),
       gecmis: [], dinamik: { url: '', son: null },
     },
   };
@@ -325,6 +327,40 @@ function tabanUygula(d, satirlar) {
 // veritabanında henüz yoksa (eski kurulum) boş döner; o zaman toptanı göremeyen kullanıcı perakende yöntemiyle çalışır
 async function tabanCek() {
   try { const { data, error } = await sb.rpc('fiyat_taban'); return error ? [] : (data || []); } catch (e) { return []; }
+}
+// Aylık liste fiyatı (v44, urun_fiyat): yönetici Şeref'in dinamik listesini uygulamadan yükler (yukle.js, liste.js). Tablo doluysa
+// katalog.js'teki perakendenin yerine geçer: listedeki ürün açılır (perakende ve "toptan yok" durumu listeden), listede olmayan dinamik
+// ürün pasifleşir, listede olup katalogda olmayan ürün kodu ve ürün grubuyla eklenir (görselsiz). Setin perakendesi parçalarından
+// yeniden toplanır; parçası listede yoksa set pasifleşir. Tablo boşsa ya da yoksa (eski kurulum) katalog.js geçer.
+async function urunFiyatCek() {
+  try { return await hepsiniCek(() => sb.from('urun_fiyat').select('kod,perakende,kategori,toptan_yok').order('kod')); } catch (e) { return []; }
+}
+function urunFiyatUygula(d, satirlar) {
+  if (!satirlar || !satirlar.length) return;
+  const urunler = d.katalog.urunler;
+  const m = new Map(satirlar.map((r) => [r.kod, r]));
+  const bul = new Map(urunler.map((u) => [u.kod, u]));
+  for (const u of urunler) {
+    if (u.kategori === 'Set') continue;
+    const r = m.get(u.kod);
+    if (r && Number(r.perakende) > 0) {
+      u.perakende = Number(r.perakende);
+      if (r.toptan_yok) u.toptanYok = r.toptan_yok; else delete u.toptanYok;
+      delete u.pasif;
+    } else if (u.kaynak === 'dinamik') { u.perakende = null; u.pasif = true; delete u.toptanYok; }
+  }
+  for (const r of satirlar) {
+    if (bul.has(r.kod) || !(Number(r.perakende) > 0)) continue;
+    const kategori = r.kategori && r.kategori !== 'Diğer' ? r.kategori : kategoriTahmin(r.kod);
+    const u = { kod: r.kod, ad: kategori !== 'Diğer' ? kategori : r.kod, kategori, seri: '', gorsel: null, ozellik: [], oneCikan: [], kaynak: 'liste', perakende: Number(r.perakende), toptan: null };
+    if (r.toptan_yok) u.toptanYok = r.toptan_yok;
+    urunler.push(u); bul.set(u.kod, u);
+  }
+  for (const u of urunler) {
+    if (u.kategori !== 'Set' || !(u.parcalar || []).length) continue;
+    const p = u.parcalar.map((kod) => bul.get(kod));
+    if (p.every((x) => x && x.perakende > 0 && !x.pasif)) { u.perakende = p.reduce((a, x) => a + x.perakende, 0); delete u.pasif; } else { u.perakende = null; u.pasif = true; }
+  }
 }
 // Özel fiyat listeleri (Şeref'in dinamik listesindeki "KAHVE SÜPÜRGE KAMP" ve "EX Liste" sayfaları, FİYAT TEKLİF ET sayfasının alt
 // bloğundaki tekli özel fiyatlar; her ay toptanla yüklenir,
@@ -448,17 +484,23 @@ function ayarlariUygula(d, satirlar) {
     else if (a.anahtar === 'kampanyalar' && Array.isArray(a.deger)) d.kampanyalar = a.deger;
     // yönetici fiyat değiştirince (ozel_fiyat_kaydet, ozel_fiyat_sil) yenilenir; açık uygulamalar fiyatları yeniden okur (deltaCek)
     else if (a.anahtar === 'fiyat_surum' && a.deger) d.fiyatSurum = String(a.deger.zaman || '');
+    // yüklenen aylık liste (v44, fiyat_listesi_yukle); ilk yükleme geri alınınca boşalır, katalog.js'in listesi geçer
+    else if (a.anahtar === 'fiyat_listesi') {
+      const v = a.deger || {};
+      d.katalog.surum = v.ad ? { ad: v.ad, tarih: v.zaman, yukleyen: v.yukleyen || '', adet: v.urun, kaynak: v.dosya || '', ay: v.ay || '' } : varsayilanSurum();
+    }
   }
 }
-// fiyatlar: toptan (yalnız yetkiliye gelir), net toptan (bütün onaylılara) ve özel fiyat listeleri. Katalog her seferinde
-// katalog.js'den baştan kurulur: kaldırılan özel fiyat ürünün üstünde kalmasın.
+// fiyatlar: aylık liste fiyatı, toptan (yalnız yetkiliye gelir), net toptan (bütün onaylılara) ve özel fiyat listeleri. Katalog her
+// seferinde katalog.js'den baştan kurulur: kaldırılan özel fiyat ürünün üstünde kalmasın.
 const fiyatlariCek = () => Promise.all([
-  hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan,montaj_ff,lojistik').order('kod')), tabanCek(), ozelCek(),
+  hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan,montaj_ff,lojistik').order('kod')), tabanCek(), ozelCek(), urunFiyatCek(),
 ]);
-function fiyatlariKur(d, [ft, tb, oz]) {
+function fiyatlariKur(d, [ft, tb, oz, uf]) {
   d.katalog.urunler = DEMO_KATALOG.map((u) => ({ ...u }));
   d.katalog.toptanOrnek = true;
   d.katalog.tabanVar = false;
+  urunFiyatUygula(d, uf);
   fiyatToptanUygula(d, ft);
   tabanUygula(d, tb);
   ozelUygula(d, oz);
@@ -466,15 +508,17 @@ function fiyatlariKur(d, [ft, tb, oz]) {
 // yönetici fiyat girişi (v43): veritabanı işlevleri yalnız yöneticiye açıktır, tutarı ve kodu denetler, her değişikliği fiyat_islem'e
 // yazar. p: {kod | urun_kod, liste, fiyat, perakende?, web?, adet?, ad?, kategori?, aciklama?}; verilmeyen alan eski değerinde kalır.
 // Sonuç {satir} ya da {hata}; başarılıysa fiyatlar yeniden okunur ve katalog baştan kurulur.
-const fiyatIslemi = (ad, arg) => new Promise((ok) => {
+// tam: liste yükleme ve geri alma tekliflerin toptanını da değiştirir; ardından teklifler de yeniden okunur
+const fiyatIslemi = (ad, arg, tam = false) => new Promise((ok) => {
   if (!sb || !db || !db.oturum) { ok({ hata: 'Bağlantı yok' }); return; }
   kuyrugaEkle(async () => {
     try {
       const { data, error } = await sb.rpc(ad, arg);
       if (error) throw error;
-      const [fy, fs] = await Promise.all([fiyatlariCek(), sb.from('ayar').select('*').eq('anahtar', 'fiyat_surum')]);
+      const [fy, fs] = await Promise.all([fiyatlariCek(), sb.from('ayar').select('*').in('anahtar', ['fiyat_surum', 'fiyat_listesi'])]);
       fiyatlariKur(db, fy);
       if (fs && fs.data) ayarlariUygula(db, fs.data); // yeni fiyat sürümü: açık sayfa aynı değişikliği ikinci kez çekmesin
+      if (tam) { try { await deltaCek(); } catch (e) { /* teklifler bir sonraki yenilemede (30 sn) gelir */ } }
       haber();
       ok({ satir: data });
     } catch (e) { ok({ hata: (e && e.message) || String(e) }); }
@@ -482,6 +526,28 @@ const fiyatIslemi = (ad, arg) => new Promise((ok) => {
 });
 export const ozelFiyatKaydet = (p) => fiyatIslemi('ozel_fiyat_kaydet', { p });
 export const ozelFiyatSil = (kod) => fiyatIslemi('ozel_fiyat_sil', { p_kod: kod });
+// aylık liste yükleme (v44, yalnız yönetici): önizleme için şu anki hal. liste: şu anki liste fiyatları (henüz yükleme yoksa
+// katalog.js'teki dinamik liste), toptan, özel fiyat satırları, katalogdaki kodlar ve son yükleme (geri almak için)
+export async function fiyatListesiDurum() {
+  if (!sb || !db || !db.oturum) throw new Error('Bağlantı yok');
+  const [oz, ft, uf, yd] = await Promise.all([
+    hepsiniCek(() => sb.from('ozel_fiyat').select('*').order('kod')),
+    hepsiniCek(() => sb.from('fiyat_toptan').select('kod,toptan').order('kod')),
+    hepsiniCek(() => sb.from('urun_fiyat').select('kod,perakende').order('kod')),
+    sb.from('fiyat_yedek').select('id,zaman,kullanici,tur,dosya,ay,geri_alindi,geri_alan').order('id', { ascending: false }).limit(1),
+  ]);
+  if (yd.error) throw yd.error;
+  return {
+    ozel: oz, toptan: ft,
+    liste: uf.length ? uf : DEMO_KATALOG.filter((u) => u.kaynak === 'dinamik' && u.perakende > 0).map((u) => ({ kod: u.kod, perakende: u.perakende })),
+    katalog: new Set(DEMO_KATALOG.map((u) => u.kod)),
+    sonYukleme: (yd.data || [])[0] || null,
+  };
+}
+// p: liste.js yukleVerisi; sonuç {satir: {yedek, urun, toptan, ozel, korunan, teklif}} ya da {hata}
+export const fiyatListesiYukle = (p) => fiyatIslemi('fiyat_listesi_yukle', { p }, true);
+// yalnız son yükleme, bir kez: fiyatlar yüklemeden önceki haline döner
+export const fiyatListesiGeri = (id) => fiyatIslemi('fiyat_listesi_geri', { p_id: id }, true);
 // bir ürünün son fiyat değişiklikleri (yalnız yönetici okur)
 export async function fiyatIslemleri(kodlar) {
   if (!sb || !db || !db.oturum) return [];
