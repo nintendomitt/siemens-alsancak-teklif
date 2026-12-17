@@ -7,6 +7,7 @@ Dört şube için ortak teklif modülünün taslak demosu. Hazırlayan: Saturday
 - Müşteriye link olarak giden teklif sayfası
 - Şube bazında giriş ve yetkiler, iskonto sınırı, yönetici onayı
 - Yönetici aylık dinamik listeyi ve kahve-süpürge kampanya dosyasını (Excel) uygulamadan yükler; yüklemeden önce değişiklikleri görür, son yüklemeyi geri alabilir
+- Yönetici kart taksit oranlarını uygulamadan girer: elle ya da aylık listenin banka oranları sayfasından; müşterinin ödeme tablosu bu oranlarla hesaplanır, bir önceki oranlara dönülebilir
 
 Demo verileri tarayıcıda saklanır; toptan fiyatlar örnektir. Ürün görselleri ve özellikleri Siemens Türkiye sitesinden alınmıştır.
 

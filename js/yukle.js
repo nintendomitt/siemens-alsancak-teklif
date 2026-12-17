@@ -2,9 +2,12 @@
 // Şeref'in aylık dinamik listesi (ÜRÜN FİYAT DETAY sayfası olan Excel) ya da ayrı gelen kahve-süpürge kampanya dosyası. Dosya bu
 // bilgisayarda okunur (liste.js; kurallar Saturday'in aylık araçlarıyla aynı), önizlemeden sonra okunan satırlar tek işlemde
 // veritabanına yazılır (fiyat_listesi_yukle). Yüklemeden önceki hal saklanır: son yükleme "Geri al" ile bir kez geri alınır.
+// v45: aylık listenin "BANKA ORANLARI" sayfasındaki kart oranları şu ankilerden farklıysa "Kart oranlarını da güncelle" önerilir;
+// liste yüklenince ayrıca taksit_kaydet ile kaydedilir (geri alınması Yönetim → Kart oranları'nda, liste geri alınınca değişmez).
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
-import { tl, tlKurus, yuzde, tarih, saat, urunBul, fiyatListesiDurum, fiyatListesiYukle, fiyatListesiGeri } from './temel.js?v=44';
-import { Ikon, Modal, toast } from './ui.js?v=44';
+import { tl, tlKurus, yuzde, tarih, saat, urunBul, fiyatListesiDurum, fiyatListesiYukle, fiyatListesiGeri, taksitOranlari, taksitKaydet, veri } from './temel.js?v=45';
+import { Ikon, Modal, toast } from './ui.js?v=45';
+import { oranFarki, dosyaOranlari, yuzdeYaz } from './oranlar.js?v=45';
 
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const ayYaz = (ay) => { const [y, a] = String(ay || '').split('-').map(Number); return a >= 1 && a <= 12 ? `${AYLAR[a - 1]} ${y}` : String(ay || ''); };
@@ -37,6 +40,8 @@ export function ListeYukle({ k, kapat }) {
   const [sonuc, setSonuc] = useState(null);
   const [geriSor, setGeriSor] = useState(false);
   const [ustunde, setUstunde] = useState(false);
+  const [oranGuncelle, setOranGuncelle] = useState(true); // aylık listedeki kart oranları da kaydedilsin mi
+  const [oranSonuc, setOranSonuc] = useState(null); // { ay, fark } ya da { hata }
   const dosyaRef = useRef(null);
   const durumAl = async () => {
     try { const x = await fiyatListesiDurum(); setDurum(x); return x; } catch (e) { setHata('Şu anki fiyatlar okunamadı: ' + ((e && e.message) || e)); return null; }
@@ -49,16 +54,21 @@ export function ListeYukle({ k, kapat }) {
     try {
       if (!/\.xlsx$/i.test(dosya.name)) throw new Error('Yalnız Excel (.xlsx) dosyası okunur. Dosya .xls ise Excel\'de "Farklı Kaydet → Excel Çalışma Kitabı (.xlsx)" ile kaydedip yeniden seçin.');
       if (dosya.size > 30 * 1024 * 1024) throw new Error('Dosya çok büyük (30 MB üstü).');
-      const L = lib || (await import('./liste.js?v=44'));
+      const L = lib || (await import('./liste.js?v=45'));
       const [okunan, st] = await Promise.all([L.listeOku(await dosya.arrayBuffer(), dosya.name), durumAl()]);
       if (!st) throw new Error('Şu anki fiyatlar okunamadı; bağlantıyı kontrol edip yeniden deneyin.');
-      setLib(L); setD(okunan); setDosyaAdi(dosya.name); setAy(okunan.ay); setKoru(null); setAdim('onizle');
+      setLib(L); setD(okunan); setDosyaAdi(dosya.name); setAy(okunan.ay); setKoru(null); setOranGuncelle(true); setOranSonuc(null); setAdim('onizle');
     } catch (e) { setHata((e && e.message) || String(e)); }
     setBekle('');
     if (dosyaRef.current) dosyaRef.current.value = '';
   };
 
   const plan = adim === 'onizle' && d && durum && lib ? lib.planla({ ...d, ay }, durum, koru) : null;
+  // kart oranları (v45): aylık listenin BANKA ORANLARI sayfası; genel tek çekim oranı dosyada yok, şu anki kalır
+  const mevcutOran = taksitOranlari();
+  const oranYeni = d && d.tur === 'aylik' && d.oranlar && d.oranlar.programlar.length ? dosyaOranlari(d.oranlar, ayYaz(ay), mevcutOran) : null;
+  const oranFark = oranYeni ? oranFarki(mevcutOran, oranYeni) : 0;
+  const oranDegisir = !!oranYeni && (oranFark > 0 || oranYeni.ay !== mevcutOran.ay);
   const koruDegis = (kod, v) => {
     const s = new Set(plan.elle.filter((e) => e.koru).map((e) => e.kod));
     if (v) s.add(kod); else s.delete(kod);
@@ -70,9 +80,14 @@ export function ListeYukle({ k, kapat }) {
     const p = lib.yukleVerisi({ ...d, ay }, plan, dosyaAdi);
     p.ozet = { urun: d.urunler ? d.urunler.length : 0, toptan: d.toptan ? d.toptan.length : 0, ozel: plan.ozel.length, uyari: d.uyari.length };
     const r = await fiyatListesiYukle(p);
+    if (r.hata) { setBekle(''); setHata('Yüklenemedi: ' + r.hata + '. Hiçbir fiyat değişmedi.'); return; }
+    let os = null;
+    if (oranDegisir && oranGuncelle) {
+      const o = await taksitKaydet({ ...oranYeni, kaynak: String(dosyaAdi || '').slice(0, 200) });
+      os = o.hata ? { hata: o.hata } : { ay: oranYeni.ay, fark: oranFark };
+    }
     setBekle('');
-    if (r.hata) { setHata('Yüklenemedi: ' + r.hata + '. Hiçbir fiyat değişmedi.'); return; }
-    setSonuc(r.satir || {}); setAdim('bitti'); durumAl();
+    setOranSonuc(os); setSonuc(r.satir || {}); setAdim('bitti'); durumAl();
     toast(d.tur === 'aylik' ? `${ayYaz(ay)} listesi yüklendi` : 'Kampanya fiyatları yüklendi');
   };
   const geriAl = async () => {
@@ -94,8 +109,10 @@ export function ListeYukle({ k, kapat }) {
         <small>${y.tur === 'aylik' ? 'Aylık dinamik liste' : 'Kahve-süpürge kampanyası'} · ${ayYaz(y.ay)} · ${y.kullanici || '—'} · ${tarih(y.zaman)} ${saat(y.zaman)}${y.geri_alindi ? ` · geri alındı (${y.geri_alan ? y.geri_alan + ', ' : ''}${tarih(y.geri_alindi)} ${saat(y.geri_alindi)})` : ''}</small></div>
       ${!y.geri_alindi && !geriSor ? html`<button class="btn btn-mini btn-tehlike-cizgi" disabled=${!!bekle} onClick=${() => setGeriSor(true)}><${Ikon} ad="yenile" boyut=${13} />Geri al</button>` : null}
     </div>` : null;
+  const ts = veri() && veri().taksitSatir;
+  const oranDosyadan = !!(ts && y && !ts.geri && ts.kaynak && ts.kaynak === y.dosya);
   const geriKutu = geriSor && y && !y.geri_alindi ? html`<div class="uyari-satir kirmizi ly-onay"><${Ikon} ad="uyari" boyut=${15} />
-      <span><b>Son yükleme geri alınsın mı?</b> Liste fiyatları, toptanlar ve özel fiyat listeleri ${tarih(y.zaman)} ${saat(y.zaman)} yüklemesinden önceki haline döner. Bu yüklemeden sonra elle girilen fiyat değişiklikleri de geri alınır. Tekliflere bu yüklemeyle eklenen toptan ve maliyetler silinir; tekliflerin müşteri fiyatları değişmez.</span>
+      <span><b>Son yükleme geri alınsın mı?</b> Liste fiyatları, toptanlar ve özel fiyat listeleri ${tarih(y.zaman)} ${saat(y.zaman)} yüklemesinden önceki haline döner. Bu yüklemeden sonra elle girilen fiyat değişiklikleri de geri alınır. Tekliflere bu yüklemeyle eklenen toptan ve maliyetler silinir; tekliflerin müşteri fiyatları değişmez.${oranDosyadan ? ' Kart oranları bu dosyadan girildi ve geri almayla değişmez; gerekirse Yönetim → Kart oranları → Önceki oranlara dön.' : ''}</span>
       <span class="ly-onay-btn"><button class="btn btn-mini" onClick=${() => setGeriSor(false)}>Vazgeç</button>
         <button class="btn btn-mini btn-tehlike-cizgi" disabled=${!!bekle} onClick=${geriAl}>${bekle === 'geri' ? 'Geri alınıyor…' : 'Evet, geri al'}</button></span></div>` : null;
   const hataKutu = hata ? html`<div class="uyari-satir kirmizi" role="alert"><${Ikon} ad="uyari" boyut=${15} /><span>${hata}</span></div>` : null;
@@ -113,7 +130,7 @@ export function ListeYukle({ k, kapat }) {
         <input ref=${dosyaRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="gizli" onChange=${(e) => dosyaAl(e.target.files[0])} />
       </div>
       ${hataKutu}
-      <p class="ipucu">Dosya bu bilgisayarda okunur; yüklemeden önce bütün değişiklikleri görürsünüz. <b>Aylık liste</b> liste fiyatlarını, toptanları ve özel fiyat listelerini (kampanyalı, Siemens online, EX stok, mağaza özel fiyatı) birlikte yeniler. <b>Kampanya dosyası</b> yalnız kampanyalı ve Siemens online fiyatları yeniler. Sabit fiyatlar ve set fiyatları yüklemeyle değişmez; verilmiş teklifler kendi fiyatlarıyla kalır.</p>
+      <p class="ipucu">Dosya bu bilgisayarda okunur; yüklemeden önce bütün değişiklikleri görürsünüz. <b>Aylık liste</b> liste fiyatlarını, toptanları ve özel fiyat listelerini (kampanyalı, Siemens online, EX stok, mağaza özel fiyatı) birlikte yeniler; dosyadaki banka oranları farklıysa kart oranlarını da güncellemeyi önerir. <b>Kampanya dosyası</b> yalnız kampanyalı ve Siemens online fiyatları yeniler. Sabit fiyatlar ve set fiyatları yüklemeyle değişmez; verilmiş teklifler kendi fiyatlarıyla kalır.</p>
     </div>`;
   } else if (adim === 'onizle' && plan) {
     const aylik = d.tur === 'aylik';
@@ -140,6 +157,12 @@ export function ListeYukle({ k, kapat }) {
           <div class="ly-kutu"><small>Toptan</small><b>${d.toptan.length}</b><span>${plan.toptanDegisen.length} değişti · ${plan.toptanYok.length} üründe toptan yok</span></div>` : null}
         ${plan.hedef.map((l) => html`<div class="ly-kutu"><small>${LISTE_AD[l]}</small><b>${plan.listeler[l].yeni}</b><span>${degisim(l) || 'değişiklik yok'}</span></div>`)}
       </div>
+      ${!aylik ? null : !d.oranlar ? html`<div class="uyari-satir mavi"><${Ikon} ad="kart" boyut=${15} /><span><b>Dosyada banka oranları sayfası yok;</b> kart oranları değişmez (Yönetim → Kart oranları).</span></div>`
+        : !oranYeni ? html`<div class="uyari-satir amber"><${Ikon} ad="uyari" boyut=${15} /><span><b>"${d.oranlar.sayfa}" sayfasında kart oranı okunamadı;</b> kart oranları değişmez. Yönetim → Kart oranları'ndan elle girebilirsiniz.</span></div>`
+        : !oranDegisir ? html`<div class="uyari-satir mavi"><${Ikon} ad="kart" boyut=${15} /><span><b>Kart oranları dosyadakiyle aynı</b> (${d.oranlar.sayfa}).</span></div>`
+        : html`<label class="uyari-satir mavi ly-oran"><input type="checkbox" checked=${oranGuncelle} onChange=${(e) => setOranGuncelle(e.target.checked)} />
+          <span><b>Kart oranlarını da güncelle</b> · ${d.oranlar.sayfa}: ${oranYeni.programlar.length} kart programı, ${oranFark ? `${oranFark} oran değişiyor` : 'oranlar aynı, yalnız ay değişiyor'}.
+            Müşterinin ödeme tablosu ve kartla satış tutarı ${oranYeni.ay} oranlarıyla hesaplanır; genel tek çekim oranı (%${yuzdeYaz(mevcutOran.tekCekim)}) aynı kalır.${d.oranlar.debit == null ? ' Debit oranı dosyada yok, eskisi kalır.' : ''} Oranları Yönetim → Kart oranları'nda görür, gerekirse geri alırsınız.</span></label>`}
       ${buyuk.length ? html`<div class="uyari-satir amber"><${Ikon} ad="uyari" boyut=${15} /><span><b>${buyuk.length} fiyat %10'dan çok değişiyor.</b> Kırmızılar %30'dan çok. Dosya yanlış ya da hücreler kaymış olabilir; emin değilseniz yüklemeyin.</span></div>
         ${fiyatTablo(buyuk)}` : null}
       ${plan.sabitCakisan.length ? html`<div class="uyari-satir amber"><${Ikon} ad="kilit" boyut=${15} /><span><b>${plan.sabitCakisan.length} ürünün sabit ya da set fiyatı var</b>; dosyadaki fiyatları yazılmayacak, sabit fiyat geçer: ${plan.sabitCakisan.map((x) => x.kod).join(', ')}.</span></div>` : null}
@@ -177,6 +200,8 @@ export function ListeYukle({ k, kapat }) {
     govde = html`<div class="ly">
       <div class="uyari-satir yesil"><${Ikon} ad="onay" boyut=${15} /><span><b>${d && d.tur === 'aylik' ? `${ayYaz(ay)} listesi yüklendi.` : 'Kampanya fiyatları yüklendi.'}</b>
         ${[sonuc.urun ? `${sonuc.urun} ürünün liste fiyatı` : '', sonuc.toptan ? `${sonuc.toptan} ürünün toptanı` : '', `${sonuc.ozel || 0} özel fiyat`].filter(Boolean).join(', ')} yazıldı${sonuc.korunan ? `; elle girilen ${sonuc.korunan} fiyat kaldı` : ''}${sonuc.teklif ? `; ${sonuc.teklif} teklifin eksik toptanı tamamlandı` : ''}. Açık olan bütün sayfalar yeni fiyatları en geç 30 saniye içinde alır.</span></div>
+      ${oranSonuc && oranSonuc.ay ? html`<div class="uyari-satir yesil"><${Ikon} ad="kart" boyut=${15} /><span><b>Kart oranları da güncellendi:</b> ${oranSonuc.ay} banka oranları${oranSonuc.fark ? ` (${oranSonuc.fark} oran değişti)` : ''}.</span></div>` : null}
+      ${oranSonuc && oranSonuc.hata ? html`<div class="uyari-satir kirmizi" role="alert"><${Ikon} ad="uyari" boyut=${15} /><span><b>Kart oranları kaydedilemedi:</b> ${oranSonuc.hata}. Liste yüklendi; oranları Yönetim → Kart oranları → Excel'den doldur ile aynı dosyadan girin.</span></div>` : null}
       ${hataKutu}${sonKart}${geriKutu}
     </div>`;
   }

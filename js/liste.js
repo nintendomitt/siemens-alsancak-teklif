@@ -389,8 +389,77 @@ export function ayBul(dosyaAdi, sayfaAdlari, bugun = new Date()) {
 }
 export const ayAdi = (ay) => { const [y, a] = String(ay || '').split('-').map(Number); return a >= 1 && a <= 12 ? `${AY_ADLARI[a - 1]} ${y}` : ay; };
 
+// ---------- kart oranları (v45): "<AY> BANKA ORANLARI" sayfası ----------
+// Saturday'in eski aylık aracı banka_oranlari.py'nin karşılığı. Her kart programının bloğu "BLOKELİ" yazan satırla başlar; ERTESİ GÜN
+// sütunları ve TOPLAM (ya da Toplam Kesinti Oranı) satırı okunur:
+//   - 2–9 taksitte bankanın toplam kesintisi (oranlar);
+//   - kredi kartıyla tek çekimde bankanın kendi kartının oranı ("Tek Ödeme İşlem" altındaki ilk ERTESİ GÜN sütunu; tek). Sayfada oran
+//     yerine "şubenize başvurunuz" yazan bankada yoktur: uygulama orada genel tek çekim oranını kullanır;
+//   - banka kartında (debit) bankaların ERTESİ GÜN "Debit Kart" oranlarının en yükseği (Şeref, 10 Ara 2026).
+// Puan, bloke gün, "vadelerinde" ve diğer banka kartı oranları alınmaz. Advantage (HSBC) gösterilmez (Şeref, 2 Ara 2026).
+// Python round(x, n): sayının tam ikili değeri üzerinden en yakın, tam yarıda çift (toFixed(100) 1e-8'den büyük sayılarda tamdır)
+function pyYuvarla(x, n) {
+  if (!Number.isFinite(x) || x === 0) return x;
+  const [tam, kesir] = Math.abs(x).toFixed(100).split('.');
+  const kalan = kesir.slice(n);
+  let b = tam + kesir.slice(0, n);
+  if (kalan[0] > '5' || (kalan[0] === '5' && (/[1-9]/.test(kalan.slice(1)) || Number(b.slice(-1)) % 2 === 1))) b = (BigInt(b) + 1n).toString().padStart(b.length, '0');
+  return (x < 0 ? -1 : 1) * Number(n ? b.slice(0, b.length - n) + '.' + b.slice(b.length - n) : b);
+}
+const KART_ADLARI = [[/Bonus.*Bireysel/i, 'Bonus', 'Garanti BBVA'], [/Bonus.*Ticari/i, 'Bonus Ticari', 'Garanti BBVA'], [/World/i, 'World', 'Yapı Kredi'],
+  [/Maximum/i, 'Maximum', 'İş Bankası'], [/Axess/i, 'Axess', 'Akbank'], [/CardFinans/i, 'CardFinans', 'QNB'], [/Paraf/i, 'Paraf', 'Halkbank'],
+  [/Combo/i, 'Combo', 'Ziraat Bankası']];
+// Sonuç null (sayfa yok) ya da { sayfa, programlar: [{ad, banka, tek?, oranlar: {n: oran}}], debit (yoksa null), debitler, atlanan }
+export function oranOku(sayfalar) {
+  const sayfa = sayfalar.find((s) => norm(s.ad).includes('BANKA ORANLARI'));
+  if (!sayfa) return null;
+  const hucre = (r, i) => (r && i != null && r.length > i && r[i] != null ? kirp(String(r[i])) : '');
+  const bloklar = [];
+  let b = null;
+  for (const r of sayfa.satirlar) {
+    if (/^BLOKEL[İI]$/.test(hucre(r, 1).toUpperCase()) && hucre(r, 0)) {
+      const e = r.findIndex((_, i) => /ERTES/i.test(hucre(r, i)));
+      b = { ham: hucre(r, 0), sutun: new Map(), oran: null, ertesi: e >= 0 ? e : null, debit: null };
+      bloklar.push(b);
+      continue;
+    }
+    if (!b) continue;
+    (r || []).forEach((_, i) => {
+      const m = /^(\d+)\s*taks[iıİI]t$/i.exec(hucre(r, i));
+      if (m) b.sutun.set(i, Number(m[1]));
+      // debit sütunu: ERTESİ GÜN tarafındaki "Debit Kart" (bloke tarafındaki aynı adlı sütun değil)
+      if (b.debit == null && b.ertesi != null && i >= b.ertesi && /deb[iıİI]t/i.test(hucre(r, i))) b.debit = i;
+    });
+    if (b.oran == null && /^(TOPLAM|Toplam Kesinti Oran)/i.test(hucre(r, 0))) b.oran = r;
+  }
+  // hücredeki oran (0 < oran < üst); boş ya da yazıysa (ör. "şubenize başvurunuz") null
+  const oranAl = (r, i, ust) => {
+    if (i == null) return null;
+    const v = pyYuvarla(pyFloat(hucre(r, i)), 6);
+    return v > 0 && v < ust ? v : null;
+  };
+  const programlar = [], debitler = new Map(), atlanan = [];
+  for (const x of bloklar) {
+    if (/Advantage/i.test(x.ham)) { atlanan.push(`${x.ham}: Şeref istemedi`); continue; }
+    if (!x.sutun.size || !x.oran) { atlanan.push(`${x.ham}: oran satırı yok`); continue; }
+    const k = KART_ADLARI.find(([d]) => d.test(x.ham));
+    const [ad, banka] = k ? [k[1], k[2]] : [x.ham, ''];
+    const oranlar = {};
+    [...x.sutun.entries()].sort((a, z) => a[1] - z[1]).forEach(([i, n]) => {
+      const v = pyYuvarla(pyFloat(hucre(x.oran, i)), 6);
+      if (v >= 0 && v < 0.5) oranlar[n] = v;
+    });
+    const tek = oranAl(x.oran, x.ertesi, 0.2);
+    const debit = oranAl(x.oran, x.debit, 0.05);
+    if (debit != null) debitler.set(banka || ad, debit);
+    if (Object.keys(oranlar).length) programlar.push({ ad, banka, ...(tek != null ? { tek } : {}), oranlar });
+    else atlanan.push(`${x.ham}: taksit oranı okunamadı`);
+  }
+  return { sayfa: sayfa.ad, programlar, debit: debitler.size ? Math.max(...debitler.values()) : null, debitler: Object.fromEntries(debitler), atlanan };
+}
+
 // ---------- dosyayı oku ----------
-// Sonuç: { tur: 'aylik' | 'kampanya', ay, urunler?, toptan?, ozel, uyari, bilgi }
+// Sonuç: { tur: 'aylik' | 'kampanya', ay, urunler?, toptan?, ozel, uyari, bilgi, oranlar? (aylık listede kart oranları; oranOku) }
 // aylik: ÜRÜN FİYAT DETAY sayfası olan dinamik liste; kampanya: yalnız kahve-süpürge kampanya listesi (kampanyalı ve Siemens online)
 export async function listeOku(veri, dosyaAdi = '', bugun = new Date()) {
   const sayfalar = await xlsxOku(veri);
@@ -415,7 +484,7 @@ export async function listeOku(veri, dosyaAdi = '', bugun = new Date()) {
     else uyari.push('"EX Liste" sayfası yok: EX listesi boşalacak');
     const kampanya = new Map(ozel.filter((x) => x.liste === 'kampanya' || x.liste === 'online').map((x) => [x.kod, x.fiyat]));
     ozel.push(...dinamikOku(sayfalar, uyari, kampanya));
-    return { tur: 'aylik', ay, urunler, toptan: tp.toptan, ozel, uyari,
+    return { tur: 'aylik', ay, urunler, toptan: tp.toptan, ozel, uyari, oranlar: oranOku(sayfalar),
       bilgi: { perakendesiz: atla, toptansiz: tp.atla, kampanyaSayfa: kamp ? kamp.sayfa : '', kampanyaTur: kamp ? kamp.tur : '', exSayfa: exs ? exs.ad : '' } };
   }
   const kamp = kampanyaSatir();

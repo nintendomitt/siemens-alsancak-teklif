@@ -1,8 +1,9 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=44';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=44';
+import { DEMO_KATALOG } from './katalog.js?v=45';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=45';
+import { TAKSIT } from './taksit.js?v=45';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -263,6 +264,7 @@ function bosDb() {
       surum: varsayilanSurum(),
       gecmis: [], dinamik: { url: '', son: null },
     },
+    taksitSatir: null, // yöneticinin girdiği kart oranları (ayar 'taksit'); yoksa js/taksit.js
   };
 }
 
@@ -478,7 +480,9 @@ async function hepsiniCek(sorgu) {
     if (data.length < 1000) return sonuc;
   }
 }
-function ayarlariUygula(d, satirlar) {
+// tam: bütün ayar satırları (açılış ve 30 saniyelik yenileme); kart oranları satırı silinmişse uygulamayla gelen oranlar geçer
+function ayarlariUygula(d, satirlar, tam = false) {
+  if (tam) d.taksitSatir = null;
   for (const a of satirlar) {
     if (a.anahtar === 'ayarlar' && a.deger) d.ayarlar = { ...VARSAYILAN_AYAR, ...a.deger };
     else if (a.anahtar === 'kampanyalar' && Array.isArray(a.deger)) d.kampanyalar = a.deger;
@@ -489,6 +493,8 @@ function ayarlariUygula(d, satirlar) {
       const v = a.deger || {};
       d.katalog.surum = v.ad ? { ad: v.ad, tarih: v.zaman, yukleyen: v.yukleyen || '', adet: v.urun, kaynak: v.dosya || '', ay: v.ay || '' } : varsayilanSurum();
     }
+    // kart oranları (v45, taksit_kaydet)
+    else if (a.anahtar === 'taksit') d.taksitSatir = a.deger && typeof a.deger === 'object' ? a.deger : null;
   }
 }
 // fiyatlar: aylık liste fiyatı, toptan (yalnız yetkiliye gelir), net toptan (bütün onaylılara) ve özel fiyat listeleri. Katalog her
@@ -548,6 +554,40 @@ export async function fiyatListesiDurum() {
 export const fiyatListesiYukle = (p) => fiyatIslemi('fiyat_listesi_yukle', { p }, true);
 // yalnız son yükleme, bir kez: fiyatlar yüklemeden önceki haline döner
 export const fiyatListesiGeri = (id) => fiyatIslemi('fiyat_listesi_geri', { p_id: id }, true);
+// ---------- kart oranları (v45) ----------
+// Taksit ve tek çekim oranları yöneticinin girdiği ayar 'taksit' satırından gelir (Yönetim → Kart oranları, taksit_kaydet); satır yoksa
+// js/taksit.js (uygulamayla gelen son oranlar). Biçim: { ay, tekCekim, debit?, programlar: [{ ad, banka, tek?, oranlar: { n: oran } }] };
+// satırda ayrıca zaman, yukleyen, kaynak ve onceki (bir adım geri, taksit_geri) durur. Müşteri sayfası oranları musteri_paket'ten
+// alır ('tk'). Kaydedilmiş satışlar kartla çekilen tutarı tutar: oran değişince eski satışlar değişmez.
+export const TAKSIT_VARSAYILAN = TAKSIT;
+const oranMi = (x, alt, ust) => typeof x === 'number' && Number.isFinite(x) && x >= alt && x < ust;
+// bozuk ya da eksik oran tablosu kullanılmaz (müşteri sayfası ve tutar hesabı bozulmasın)
+export function taksitGecerli(t) {
+  if (!t || typeof t !== 'object' || !Array.isArray(t.programlar) || !t.programlar.length || !oranMi(t.tekCekim, 0, 0.2)) return false;
+  if (t.debit != null && !oranMi(t.debit, 0, 0.05)) return false;
+  return t.programlar.every((p) => p && typeof p.ad === 'string' && p.ad !== '' && (p.tek == null || oranMi(p.tek, 0, 0.2))
+    && p.oranlar && typeof p.oranlar === 'object' && !Array.isArray(p.oranlar)
+    && Object.entries(p.oranlar).every(([n, v]) => /^\d{1,2}$/.test(n) && Number(n) >= 2 && oranMi(v, 0, 0.5)));
+}
+export const taksitOranlari = () => (db && taksitGecerli(db.taksitSatir) ? db.taksitSatir : TAKSIT);
+// kayıt ve geri alma: sonuç {satir} ya da {hata}; ardından satır yeniden okunur, açık sayfa hemen yeni oranlarla hesaplar
+const taksitIslemi = (ad, arg) => new Promise((ok) => {
+  if (!sb || !db || !db.oturum) { ok({ hata: 'Bağlantı yok' }); return; }
+  kuyrugaEkle(async () => {
+    try {
+      const { data, error } = await sb.rpc(ad, arg);
+      if (error) throw error;
+      const s = await sb.from('ayar').select('*').eq('anahtar', 'taksit');
+      if (s.error) throw s.error;
+      db.taksitSatir = s.data && s.data[0] && s.data[0].deger && typeof s.data[0].deger === 'object' ? s.data[0].deger : null;
+      haber();
+      ok({ satir: data });
+    } catch (e) { ok({ hata: (e && e.message) || String(e) }); }
+  });
+});
+// p: { ay, tekCekim, debit?, programlar, kaynak } (oranlar kesir: %5,389 → 0.05389)
+export const taksitKaydet = (p) => taksitIslemi('taksit_kaydet', { p });
+export const taksitGeri = () => taksitIslemi('taksit_geri', {});
 // bir ürünün son fiyat değişiklikleri (yalnız yönetici okur)
 export async function fiyatIslemleri(kodlar) {
   if (!sb || !db || !db.oturum) return [];
@@ -570,7 +610,7 @@ async function veriCek(uid) {
   d.kullanicilar = pr.map(profilKullanici);
   const ben = pr.find((p) => p.id === uid);
   if (!ben || !ben.onayli || ben.pasif) { d.onayBekliyor = true; db = d; anlik = null; haber(); return; }
-  ayarlariUygula(d, ay);
+  ayarlariUygula(d, ay, true);
   fiyatlariKur(d, fy);
   const mm = new Map(ms.map((m) => [m.teklif_id, m]));
   const tpm = new Map(tt.map((x) => [x.teklif_id, x]));
@@ -597,7 +637,7 @@ async function deltaCek() {
   if (!ben || !ben.onayli || ben.pasif) { await cikisYap(); return; } // yetkisi kaldırıldı
   db.kullanicilar = pr.map(profilKullanici);
   const fiyatOnce = db.fiyatSurum;
-  ayarlariUygula(db, ay);
+  ayarlariUygula(db, ay, true);
   if (db.fiyatSurum !== fiyatOnce) fiyatlariKur(db, await fiyatlariCek()); // yönetici fiyat değiştirdi
   const mm = new Map(ms.map((m) => [m.teklif_id, m]));
   const tpm = new Map(tt.map((x) => [x.teklif_id, x]));
