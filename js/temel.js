@@ -1,9 +1,9 @@
 // Siemens Alsancak Teklif Sistemi — veri, hesap ve yardımcılar
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { createClient } from '../vendor/supabase.js';
-import { DEMO_KATALOG } from './katalog.js?v=45';
-import { BAGLANTI, EPOSTA } from './baglanti.js?v=45';
-import { TAKSIT } from './taksit.js?v=45';
+import { DEMO_KATALOG } from './katalog.js?v=46';
+import { BAGLANTI, EPOSTA } from './baglanti.js?v=46';
+import { TAKSIT } from './taksit.js?v=46';
 
 export const SUBELER = ['Alsancak', 'Göztepe', 'Karşıyaka', 'Menderes'];
 export const SUBE_RENK = { Alsancak: '#148A88', 'Göztepe': '#2E6BD6', 'Karşıyaka': '#D4580F', Menderes: '#7A4CD9' };
@@ -872,6 +872,22 @@ export function kategoriTahmin(kod) {
   const m = p.find(([a]) => k.startsWith(a));
   return m ? m[1] : 'Diğer';
 }
+// Ürün türü: farklı türden kampanyalarda (farkliTur; 2'li beyaz eşya) aynı türden iki ürün birlikte girmez (Mito, 18 Ara 2026:
+// buzdolabı + buzdolabı, çamaşır + çamaşır, kurutma + kurutma indirim almaz). Türler Şeref'in LDA tanımındaki gruplardır: buzdolabı,
+// derin dondurucu, çamaşır makinesi (kurutmalı dahil), kurutma makinesi, bulaşık makinesi; ankastre olması türü değiştirmez.
+// Ankastre Soğutucu kategorisinde buzdolabı da derin dondurucu da var: kodu F ya da G ile başlayan (FI, GU, GI) ya da adı derin
+// dondurucu olan ürün derin dondurucudur (listeden yeni eklenen ürünün adı kategori adıdır, kod yine ayırır).
+const TUR_ES = { 'Kurutmalı Çamaşır Makinesi': 'Çamaşır Makinesi', 'Ankastre Bulaşık Makinesi': 'Bulaşık Makinesi' };
+export function urunTuru(u) {
+  const kat = (u && u.kategori) || '';
+  if (kat === 'Ankastre Soğutucu') {
+    const kod = String(u.kod || '').toUpperCase();
+    const ad = String(u.ad || '');
+    return /^[FG]/.test(kod) || (/derin dondurucu/i.test(ad) && !/buzdolab/i.test(ad)) ? 'Derin Dondurucu' : 'Buzdolabı';
+  }
+  return TUR_ES[kat] || kat;
+}
+const kategoriTurleri = (kat) => (kat === 'Ankastre Soğutucu' ? ['Buzdolabı', 'Derin Dondurucu'] : [TUR_ES[kat] || kat]);
 
 // ---------- kampanya (bundle) ----------
 // Her kampanya ürün "yuvaları"ndan oluşur (ör. seçili fırın + ocak + davlumbaz). Sepetteki ürünler yuvalara
@@ -893,6 +909,7 @@ export function slotUyar(slot, u) {
   if (!u || u.kategori === 'Set' || ozelEngelli(slot, u)) return false;
   if ((slot.kategoriler || []).length && !slot.kategoriler.includes(u.kategori)) return false;
   if ((slot.haric || []).length && kodUyar(u.kod, slot.haric)) return false;
+  if ((slot.haricTurler || []).length && slot.haricTurler.includes(urunTuru(u))) return false;
   const kodlu = (slot.kodlar || []).length;
   const serili = (slot.seriler || []).length;
   if (kodlu || serili) return !!((kodlu && kodUyar(u.kod, slot.kodlar)) || (serili && slot.seriler.includes(u.seri)));
@@ -938,7 +955,8 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
     // kampanyaya uygunluk satırdan: kampanyalı ve EX satırı girmez; net toptanla ya da dinamik özel fiyatla fiyatlanmış satır (ürün
     // sonradan kampanyalı listeye girmiş olsa da) girer; ozelHaric yuvasına (kahve makinesi) özel fiyatlı hiçbir satır girmez
     const u = { ...(kampanyaDisi(x.liste) ? { ...u0, ozel: { liste: x.liste } } : u0.ozel ? { ...u0, ozel: undefined } : u0), satirListe: x.liste || '' };
-    for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u });
+    const tur = urunTuru(u);
+    for (let n = 0; n < x.adet; n++) birimler.push({ i: birimler.length, kod: x.kod, u, tur });
   });
   // 4'lü hazır set (Mito, 10 Ara 2026: "4'lü setler Şeref tablosundaki gibi olacak"): fiyatlı bir setin (buzdolabı + bulaşık 2'li)
   // bütün ürünlerini ve başka ürünleri de içeren büyük bir hazır set teklifte tamamsa, o birimlere küçük setin fiyatı uygulanmaz.
@@ -994,6 +1012,7 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
         if (!bos.has(b.i) || secili.includes(b.i) || denenen.has(b.kod)) continue;
         if (ustSetEngeli(k, b)) continue; // tamam 4'lü setin içindeki ikiliye 2'li set fiyatı uygulanmaz
         if (!slotUyar(k.slotlar[si], b.u)) continue;
+        if (k.farkliTur && secili.some((i) => birimler[i].tur === b.tur)) continue; // iki buzdolabı, iki çamaşır makinesi…
         denenen.add(b.kod);
         secili.push(b.i); yerlestir(si + 1); secili.pop();
       }
@@ -1039,22 +1058,35 @@ export function kampanyaHesapla(kalemler, kampanyalar, iso, adim) {
     if (k.slotlar.length < 2 && !k.esik) continue;
     if (k.esik && en.secim.some((s) => s.k === k)) continue; // eşikli kampanya zaten uygulandı
     const alinan = new Set();
+    const turler = new Set(); // farklı türden kampanyada yuvalara giren ürünlerin türleri
     const eksik = [];
     let ozelDolu = 0; // "bir ürün daha" gibi genel yuva tek başına öneri doğurmasın
     k.slotlar.forEach((sl, si) => {
-      const b = bos.find((x) => !alinan.has(x.i) && slotUyar(sl, x.u));
-      if (b) { alinan.add(b.i); if ((sl.kategoriler || []).length || (sl.kodlar || []).length || (sl.seriler || []).length) ozelDolu++; } else eksik.push(si);
+      const b = bos.find((x) => !alinan.has(x.i) && slotUyar(sl, x.u) && !(k.farkliTur && turler.has(x.tur)));
+      if (b) { alinan.add(b.i); turler.add(b.tur); if ((sl.kategoriler || []).length || (sl.kodlar || []).length || (sl.seriler || []).length) ozelDolu++; } else eksik.push(si);
     });
     if (eksik.length === 1 && (ozelDolu >= 1 || k.esik)) {
-      const sl = k.slotlar[eksik[0]];
+      const sl0 = k.slotlar[eksik[0]];
+      // farklı türden kampanyada öneri sepetteki türleri dışarıda bırakır (bir buzdolabına ikinci buzdolabı önerilmez). Ürün araması
+      // yuvanın ilk kategorisiyle açıldığı için yalnız o türlerden oluşan kategoriler de çıkar (Ankastre Soğutucu'da buzdolabı da
+      // dondurucu da var, kalır). Sepette aynı türden ikinci ürün varsa öneride yazılır (ayniTur: "buzdolabı + buzdolabı").
+      const haricTurler = k.farkliTur ? [...turler] : [];
+      const katlar0 = sl0.kategoriler || [];
+      const sl = haricTurler.length
+        ? { ...sl0, ad: `${sl0.ad} (farklı türden)`, haricTurler, kategoriler: katlar0.filter((kat) => !kategoriTurleri(kat).every((t) => haricTurler.includes(t))) }
+        : sl0;
+      if (katlar0.length && !sl.kategoriler.length) continue; // yuvanın bütün türleri sepette: uygun ürün yok
       // set: eksik ürün sepette zaten varsa (başka kampanyada ya da özel listeden) "ekleyin" denmez
       if (k.tur === 'set' && birimler.some((b) => kodUyar(b.kod, sl.kodlar))) continue;
       if (k.tur === 'set' && ustSetTamamlanir(k, (sl.kodlar || [])[0])) continue;
       // sepette aynı gruptan ama kampanyaya uymayan bir ürün varsa öneri "değiştir" olur
-      const degisim = (sl.kategoriler || []).length > 0 && birimler.some((b) => sl.kategoriler.includes(b.u.kategori));
+      // farklı türden kampanyada yalnız boştaki ürüne bakılır (başka kampanyadaki çamaşır makinesi "seçilirse" dedirtmesin)
+      const adaylar = k.farkliTur ? bos.filter((x) => !alinan.has(x.i)) : birimler;
+      const degisim = (sl.kategoriler || []).length > 0 && adaylar.some((b) => sl.kategoriler.includes(b.u.kategori) && !haricTurler.includes(b.tur));
       // sepetteki özel fiyatlı ürün bu yuvaya girmiyorsa (kampanyalı ya da EX; ozelHaric yuvasında dinamik de) öneride nedeni yazılır
-      const ozelEngel = [...new Set(birimler.filter((b) => ozelEngelli(sl, b.u) && (sl.kategoriler || []).includes(b.u.kategori)).map((b) => b.kod))];
-      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : deger(k), hediyeKod: k.hediyeKod || null, slot: sl, degisim, ozelEngel,
+      const ozelEngel = [...new Set(birimler.filter((b) => ozelEngelli(sl, b.u) && (sl.kategoriler || []).includes(b.u.kategori) && !haricTurler.includes(b.tur)).map((b) => b.kod))];
+      const ayniTur = haricTurler.filter((t) => bos.some((x) => !alinan.has(x.i) && x.tur === t && slotUyar(sl0, x.u)));
+      oneriler.push({ id: k.id, ad: k.ad, tur: k.tur || 'indirim', tutar: k.tur === 'hediye' ? 0 : deger(k), hediyeKod: k.hediyeKod || null, slot: sl, degisim, ozelEngel, ayniTur,
         ...(k.tur === 'set' ? { setFiyat: k.setFiyat } : {}) });
     }
   }
@@ -1091,7 +1123,8 @@ export const tumKampanyalar = (d) => [...((d && d.kampanyalar) || []), ...setKam
 // 2'li LDA ve kurutma + LDA kampanyaları. LDA = bütün buzdolapları, çamaşır makineleri (kurutmalı dahil), bulaşık makineleri,
 // derin dondurucular ve kurutma makineleri; ankastre olması fark etmez (Şeref, 3 Ara 2026, Mito üzerinden). Ankastre Soğutucu
 // kategorisindeki şarap soğutucu (KU21WAHG0) buzdolabı sayılmaz. Kurutma + LDA kampanyasında ikinci ürün kurutma makinesi
-// olamaz: iki kurutma makinesi 2'li LDA kampanyasına girer.
+// olamaz. 2'li LDA'da iki ürün farklı türden olmalı (farkliTur, urunTuru; Mito, 18 Ara 2026): iki buzdolabı, iki çamaşır makinesi,
+// iki kurutma makinesi hiçbir LDA kampanyasına girmez; buzdolabı + derin dondurucu ve kurutma + kurutmalı çamaşır makinesi farklı türdür.
 const LDA = ['Buzdolabı', 'Çamaşır Makinesi', 'Kurutmalı Çamaşır Makinesi', 'Bulaşık Makinesi', 'Derin Dondurucu', 'Kurutma Makinesi',
   'Ankastre Bulaşık Makinesi', 'Ankastre Soğutucu'];
 const LDA_KURUTMASIZ = LDA.filter((k) => k !== 'Kurutma Makinesi');
@@ -1108,14 +1141,14 @@ export function varsayilanKampanyalar() {
   const aralik = { baslangic: '2026-12-01', bitis: '2026-12-31', aktif: true, kaynak: 'Aralık Bundle sayfası', tur: 'indirim' };
   return [
     {
-      ...aralik, id: 'kmp-2612-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000,
+      ...aralik, id: 'kmp-2612-lda-2li', ad: "2'li LDA alımında 5.000 TL indirim", musteriAd: "2'li beyaz eşya kampanyası", kampanya: 5000, hakedis: 4000, farkliTur: true,
       slotlar: [yuva('Beyaz eşya', LDA, [], [], LDA_HARIC), yuva('İkinci beyaz eşya', LDA, [], [], LDA_HARIC)],
-      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. LDA: bütün buzdolapları, çamaşır makineleri (kurutmalı dahil), bulaşık makineleri, derin dondurucular ve kurutma makineleri; ankastre olması fark etmez (şarap soğutucu hariç).",
+      not: "2'li LDA alımında 5.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 4.000 TL fiyat farkı hak edişi ödenir. LDA: bütün buzdolapları, çamaşır makineleri (kurutmalı dahil), bulaşık makineleri, derin dondurucular ve kurutma makineleri; ankastre olması fark etmez (şarap soğutucu hariç). İki ürün farklı türden olmalı: iki buzdolabı, iki çamaşır makinesi ya da iki kurutma makinesi gibi aynı türden ikiliye uygulanmaz.",
     },
     {
       ...aralik, id: 'kmp-2612-kurutma-lda', ad: 'Seçili beyaz eşya + kurutma makinesi: 10.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 10000, hakedis: 8000,
       slotlar: [yuva('Kurutma makinesi', ['Kurutma Makinesi']), yuva('Beyaz eşya', LDA_KURUTMASIZ, [], [], LDA_HARIC)],
-      not: "Kurutma makinesiyle birlikte buzdolabı, çamaşır makinesi (kurutmalı dahil), bulaşık makinesi ya da derin dondurucu alımında (ankastre olması fark etmez, şarap soğutucu hariç) 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir. İki kurutma makinesi 2'li LDA kampanyasına girer.",
+      not: "Kurutma makinesiyle birlikte buzdolabı, çamaşır makinesi (kurutmalı dahil), bulaşık makinesi ya da derin dondurucu alımında (ankastre olması fark etmez, şarap soğutucu hariç) 10.000 TL indirim uygulanır, diğer kampanyalarla birleşemez. KDV dahil 8.000 TL fiyat farkı hak edişi ödenir.",
     },
     {
       ...aralik, id: 'kmp-2612-kurutma-11kg', ad: 'Kurutma + 11 kg çamaşır makinesi: 15.000 TL indirim', musteriAd: 'Kurutma makinesi kampanyası', kampanya: 15000, hakedis: 11900,

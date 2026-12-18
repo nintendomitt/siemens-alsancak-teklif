@@ -747,6 +747,7 @@ button.secim:hover { border-color: var(--teal); background: var(--teal-50); }
 .kmp-yuva { display: inline-flex; flex-direction: column; padding: 7px 10px; border-radius: 9px; background: #F6F8F8; border: 1px solid var(--line); font-size: 12.5px; font-weight: 700; }
 .kmp-yuva small { font-weight: 500; color: var(--muted); font-size: 11.5px; }
 .kmp-arti { color: var(--faint); font-weight: 800; }
+.kmp-kosul { display: block; margin-top: -4px; font-size: 12px; font-weight: 600; color: var(--teal-700); }
 .kmp-tutarlar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .kmp-tutar { padding: 10px 12px; border-radius: 11px; background: #F6F8F8; }
 .kmp-tutar small { display: block; color: var(--muted); font-size: 12px; }

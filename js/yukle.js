@@ -5,9 +5,9 @@
 // v45: aylık listenin "BANKA ORANLARI" sayfasındaki kart oranları şu ankilerden farklıysa "Kart oranlarını da güncelle" önerilir;
 // liste yüklenince ayrıca taksit_kaydet ile kaydedilir (geri alınması Yönetim → Kart oranları'nda, liste geri alınınca değişmez).
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
-import { tl, tlKurus, yuzde, tarih, saat, urunBul, fiyatListesiDurum, fiyatListesiYukle, fiyatListesiGeri, taksitOranlari, taksitKaydet, veri } from './temel.js?v=45';
-import { Ikon, Modal, toast } from './ui.js?v=45';
-import { oranFarki, dosyaOranlari, yuzdeYaz } from './oranlar.js?v=45';
+import { tl, tlKurus, yuzde, tarih, saat, urunBul, fiyatListesiDurum, fiyatListesiYukle, fiyatListesiGeri, taksitOranlari, taksitKaydet, veri } from './temel.js?v=46';
+import { Ikon, Modal, toast } from './ui.js?v=46';
+import { oranFarki, dosyaOranlari, yuzdeYaz } from './oranlar.js?v=46';
 
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const ayYaz = (ay) => { const [y, a] = String(ay || '').split('-').map(Number); return a >= 1 && a <= 12 ? `${AYLAR[a - 1]} ${y}` : String(ay || ''); };
@@ -54,7 +54,7 @@ export function ListeYukle({ k, kapat }) {
     try {
       if (!/\.xlsx$/i.test(dosya.name)) throw new Error('Yalnız Excel (.xlsx) dosyası okunur. Dosya .xls ise Excel\'de "Farklı Kaydet → Excel Çalışma Kitabı (.xlsx)" ile kaydedip yeniden seçin.');
       if (dosya.size > 30 * 1024 * 1024) throw new Error('Dosya çok büyük (30 MB üstü).');
-      const L = lib || (await import('./liste.js?v=45'));
+      const L = lib || (await import('./liste.js?v=46'));
       const [okunan, st] = await Promise.all([L.listeOku(await dosya.arrayBuffer(), dosya.name), durumAl()]);
       if (!st) throw new Error('Şu anki fiyatlar okunamadı; bağlantıyı kontrol edip yeniden deneyin.');
       setLib(L); setD(okunan); setDosyaAdi(dosya.name); setAy(okunan.ay); setKoru(null); setOranGuncelle(true); setOranSonuc(null); setAdim('onizle');

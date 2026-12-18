@@ -5,8 +5,8 @@
 // yeni teklifteki tablo ve kartla satış tutarı bu oranlarla hesaplanır; kaydedilmiş satışların tutarı değişmez. Aylık liste
 // yüklenirken dosyadaki oranlar da önerilir (yukle.js).
 import { html, useState, useRef } from '../vendor/preact-htm.js';
-import { useDb, tarih, saat, taksitOranlari, taksitKaydet, taksitGeri, TAKSIT_VARSAYILAN } from './temel.js?v=45';
-import { Ikon, toast } from './ui.js?v=45';
+import { useDb, tarih, saat, taksitOranlari, taksitKaydet, taksitGeri, TAKSIT_VARSAYILAN } from './temel.js?v=46';
+import { Ikon, toast } from './ui.js?v=46';
 
 const oranVar = (x) => x != null && x !== '' && Number.isFinite(Number(x));
 // 0.05389 → "5,389" (yüzde, en çok 4 basamak)
@@ -118,7 +118,7 @@ export function KartOranlari() {
     setBekle('oku');
     try {
       if (!/\.xlsx$/i.test(f.name)) throw new Error('Yalnız Excel (.xlsx) dosyası okunur.');
-      const L = await import('./liste.js?v=45');
+      const L = await import('./liste.js?v=46');
       const r = L.oranOku(await L.xlsxOku(await f.arrayBuffer()));
       if (!r) throw new Error('Bu dosyada "BANKA ORANLARI" sayfası yok. Aylık dinamik listeyi seçin.');
       if (!r.programlar.length) throw new Error(`"${r.sayfa}" sayfasında kart oranı okunamadı. Dosyayı Saturday'e gönderin.`);

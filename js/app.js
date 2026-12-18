@@ -10,12 +10,12 @@ import {
   GECERLILIK_GUNLERI, gecerlilikGunu, fiyatAyi, aySonu, teklifBitisi, odemeBekliyor, ODEMELER, NAKIT_YERLERI, odemeYazi, satisTarihi, yuvarla, tlKurus, satisTutari,
   odemeParcalari, parcaYazi, tumKampanyalar, acikKalan, acikSonGun, acikGunFarki, kaporaParcasi, parcaPesin as pesinKarsiligi, yerelGun, gunTarihi, satisMi, debitMi,
   ozelFiyatKaydet, ozelFiyatSil, fiyatIslemleri, taksitOranlari,
-} from './temel.js?v=45';
-import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=45';
-import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=45';
-import { ListeYukle, sablonIndir } from './yukle.js?v=45';
-import { KartOranlari } from './oranlar.js?v=45';
-import { Raporlar } from './rapor.js?v=45';
+} from './temel.js?v=46';
+import { Ikon, Toaster, toast, Modal, Avatar, Durum, Sube, Anahtar, UrunGorsel, Adet, IskontoGirdi, Bos, panoyaKopyala, disTiklama, kategoriIkon } from './ui.js?v=46';
+import { MusteriTeklif, TaksitTablosu } from './musteri.js?v=46';
+import { ListeYukle, sablonIndir } from './yukle.js?v=46';
+import { KartOranlari } from './oranlar.js?v=46';
+import { Raporlar } from './rapor.js?v=46';
 
 // sunucu hataları ekranda bildirim olarak çıkar
 hataBildirici((m) => toast(m, 'hata'));
@@ -144,7 +144,8 @@ function KampanyaBlok({ uygulanan, cekler, oneriler, oneriSec, kapat, kapali, ge
     ${(oneriler || []).map((o) => html`<div class="kmp-satir oneri">
       <span class="kmp-ikon"><${Ikon} ad="arti" boyut=${16} /></span>
       <div><b>${o.slot.ad} ${o.degisim ? 'seçilirse' : 'eklenirse'} ${o.tur === 'set' ? 'set fiyatı' : 'kampanya'} uygulanır</b><small>${o.ad}${o.tur === 'set' ? ` · set fiyatı ${tl(o.setFiyat)}` : ''}${o.tutar ? ` · teklifte ${tl(o.tutar)} düşülür` : o.hediyeKod ? ` · ${o.hediyeKod} hediye` : ''}</small>
-        ${(o.ozelEngel || []).length ? html`<small class="oneri-ozel">${o.ozelEngel.join(', ')} özel fiyatlı olduğu için bu kampanyaya girmez</small>` : null}</div>
+        ${(o.ozelEngel || []).length ? html`<small class="oneri-ozel">${o.ozelEngel.join(', ')} özel fiyatlı olduğu için bu kampanyaya girmez</small>` : null}
+        ${(o.ayniTur || []).length ? html`<small class="oneri-ozel">Aynı türden iki ürüne uygulanmaz (${o.ayniTur.map((t) => { const a = t.toLocaleLowerCase('tr-TR'); return `${a} + ${a}`; }).join(', ')})</small>` : null}</div>
       ${oneriSec ? html`<button class="btn btn-mini btn-ikincil" onClick=${() => oneriSec(o)}>Uygun ürünler</button>` : null}
     </div>`)}
     ${(kapali || []).length ? html`<div class="kmp-kapali"><${Ikon} ad="bilgi" boyut=${14} />Bu teklifte uygulanmayan: ${kapali.map((x, i) => html`${i ? ', ' : ''}<button class="baglanti" onClick=${() => geriAc(x.id)}>${x.ad} (geri al)</button>`)}</div>` : null}
@@ -2260,7 +2261,9 @@ function KampanyaDuzenle({ kmp, urunler, kapat, kaydet, sil, yeniMi }) {
         <small class="yuva-uygun">${uygun.length ? `Listede ${uygun.length} uygun ürün: ${uygun.slice(0, 6).map((u) => u.kod).join(', ')}${uygun.length > 6 ? '…' : ''}` : 'Listede uygun ürün yok'}</small>
       </div>`; })}
       <button class="ek-ekle" onClick=${() => setC((x) => ({ ...x, slotlar: [...x.slotlar, yuvaBos()] }))}><${Ikon} ad="arti" boyut=${15} />Ürün ekle</button>
-    </div>` : null}
+    </div>
+    ${c.slotlar.length >= 2 ? html`<div style="margin-top:12px"><${Anahtar} acik=${!!c.farkliTur} degis=${(v) => al('farkliTur', v)} etiket="Ürünler farklı türden olsun"
+      aciklama="Aynı türden iki ürüne uygulanmaz: buzdolabı + buzdolabı, çamaşır + çamaşır, kurutma + kurutma. Ankastre olması türü değiştirmez; kurutmalı çamaşır makinesi çamaşır makinesi sayılır, derin dondurucu buzdolabından ayrı türdür." /></div>` : null}` : null}
     <label class="alan" style="margin-top:14px"><span>Uygulama koşulları</span><textarea rows="3" value=${c.not || ''} onInput=${(e) => al('not', e.target.value)} placeholder="Kampanya metnindeki koşullar"></textarea></label>
     <div style="margin-top:12px"><${Anahtar} acik=${c.aktif} degis=${(v) => al('aktif', v)} etiket="Kampanya açık" aciklama="Kapalıyken yeni tekliflerde uygulanmaz; önceki teklifler kendi kampanyasıyla kalır." /></div>
   <//>`;
@@ -2306,7 +2309,8 @@ function Kampanyalar({ k }) {
       const hediye = c.tur === 'hediye' ? urunBul(c.hediyeKod) : null;
       return html`<section class=${'kart kmp-kart' + (d !== 'aktif' ? ' soluk-kart' : '')}>
         <div class="kmp-kart-bas"><div><h3>${c.ad}</h3><small>${tarihAraligi(c)}${c.kaynak ? ' · ' + c.kaynak : ''}${c.musteriAd ? html`<br />Müşteri görür: “${c.musteriAd}”` : ''}</small></div><span class=${'durum durum-' + dRenk}>${dAd}</span></div>
-        ${c.tur === 'cek' ? html`<div class="cek-liste">${cekGrup(c).map(([t, kodlar]) => html`<div class="cek-grup"><b>${tl(t)}</b><span>${kodlar.join(', ')}</span></div>`)}</div>` : html`<div class="kmp-yuvalar">${c.slotlar.map((s, i) => html`${i ? html`<span class="kmp-arti">+</span>` : null}<span class="kmp-yuva">${s.ad}<small>${(s.kategoriler || []).length ? s.kategoriler.map(kategoriKisa).join(' / ') : 'herhangi bir ürün'}${(s.kodlar || []).length ? ` · ${s.kodlar.length} model` : ''} · listede ${urunler.filter((u) => slotUyar(s, u)).length}</small></span>`)}</div>`}
+        ${c.tur === 'cek' ? html`<div class="cek-liste">${cekGrup(c).map(([t, kodlar]) => html`<div class="cek-grup"><b>${tl(t)}</b><span>${kodlar.join(', ')}</span></div>`)}</div>` : html`<div class="kmp-yuvalar">${c.slotlar.map((s, i) => html`${i ? html`<span class="kmp-arti">+</span>` : null}<span class="kmp-yuva">${s.ad}<small>${(s.kategoriler || []).length ? s.kategoriler.map(kategoriKisa).join(' / ') : 'herhangi bir ürün'}${(s.kodlar || []).length ? ` · ${s.kodlar.length} model` : ''} · listede ${urunler.filter((u) => slotUyar(s, u)).length}</small></span>`)}</div>
+          ${c.farkliTur && c.slotlar.length >= 2 ? html`<small class="kmp-kosul">Ürünler farklı türden olmalı: iki buzdolabı, iki çamaşır ya da iki kurutma makinesine uygulanmaz</small>` : null}`}
         ${c.tur === 'cek'
           ? html`<div class="kmp-tutarlar"><div class="kmp-tutar yansiyan"><small>Müşteriye verilen çek</small><b>${cekAralik(c)}</b></div><div class="kmp-tutar"><small>Teklif fiyatından</small><b>düşülmez</b></div></div>`
           : c.tur === 'hediye'
